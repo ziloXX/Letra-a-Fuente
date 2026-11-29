@@ -104,10 +104,33 @@ function fillPolygonNonZero(
   }
 }
 
+/**
+ * Lleva la letra de una foto a la grilla de dibujo (vecino más cercano), alineando la línea base.
+ * Sirve como capa de fondo editable: los trazos se suman y la goma también la borra.
+ */
+export function resampleBaseLayer(base: GlyphBitmap, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height);
+  const targetBase = DRAWN_BASE_PX * (height / CELL_BM_H);
+  const sy = base.height / height;
+  const sx = base.width / width;
+  for (let y = 0; y < height; y++) {
+    const srcY = Math.floor(base.basePx + (y + 0.5 - targetBase) * sy);
+    if (srcY < 0 || srcY >= base.height) continue;
+    const srcRow = srcY * base.width;
+    const dstRow = y * width;
+    for (let x = 0; x < width; x++) {
+      const srcX = Math.min(base.width - 1, Math.floor((x + 0.5) * sx));
+      out[dstRow + x] = base.data[srcRow + srcX] ? 1 : 0;
+    }
+  }
+  return out;
+}
+
 function rasterizeViaCanvas2D(
   strokes: DrawnStroke[],
   width: number,
   height: number,
+  baseLayer: Uint8Array | null,
 ): Uint8Array | null {
   if (typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -115,6 +138,14 @@ function rasterizeViaCanvas2D(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+
+  if (baseLayer) {
+    const img = ctx.createImageData(width, height);
+    for (let i = 0; i < baseLayer.length; i++) {
+      if (baseLayer[i]) img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
 
   for (const stroke of strokes) {
     const poly = buildStrokePolygon(stroke, width, height);
@@ -133,16 +164,22 @@ function rasterizeViaCanvas2D(
   return data;
 }
 
-export function rasterizeStrokesToBitmap(
+/**
+ * Rasteriza los trazos (y opcionalmente la letra de foto de fondo) en el formato del escáner.
+ * Las gomas borran en orden todo lo anterior, incluida la foto de fondo.
+ */
+export function rasterizeGlyph(
   strokes: DrawnStroke[],
+  base: GlyphBitmap | null = null,
   width = CELL_BM_W,
   height = CELL_BM_H,
 ): GlyphBitmap | null {
-  if (strokes.length === 0) return null;
+  if (strokes.length === 0 && !base) return null;
+  const baseLayer = base ? resampleBaseLayer(base, width, height) : null;
 
-  let data = rasterizeViaCanvas2D(strokes, width, height);
+  let data = rasterizeViaCanvas2D(strokes, width, height, baseLayer);
   if (!data) {
-    data = new Uint8Array(width * height);
+    data = baseLayer ? baseLayer.slice() : new Uint8Array(width * height);
     for (const stroke of strokes) {
       const poly = buildStrokePolygon(stroke, width, height);
       if (poly.length < 3) continue;
@@ -162,6 +199,15 @@ export function rasterizeStrokesToBitmap(
     basePx,
     source: 'drawn',
   };
+}
+
+export function rasterizeStrokesToBitmap(
+  strokes: DrawnStroke[],
+  width = CELL_BM_W,
+  height = CELL_BM_H,
+): GlyphBitmap | null {
+  if (strokes.length === 0) return null;
+  return rasterizeGlyph(strokes, null, width, height);
 }
 
 export function strokeOutlineToSvgPath(poly: Point[]): string {

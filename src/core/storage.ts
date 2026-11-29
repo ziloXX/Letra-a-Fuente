@@ -1,8 +1,11 @@
 /**
- * Persistencia local en IndexedDB sin dependencias externas.
- * Guarda el nombre de fuente, configuración, bitmaps empaquetados y trazos editables.
+ * Guardado local en IndexedDB sin dependencias externas.
+ * Guarda el nombre de fuente, los ajustes, las letras empaquetadas, los trazos editables
+ * y la letra original de foto sobre la que se dibujó (para poder restaurarla).
+ * Usa una sola conexión y nunca deja promesas colgadas: los fallos llegan como `AppError`.
  */
 
+import { AppError } from './errors';
 import type { GlyphBitmap } from './sheetScanner';
 import type { DrawnStroke } from './strokeRaster';
 
@@ -15,6 +18,17 @@ export interface FontSettings {
   replaceHeart: boolean;
   inkThreshold: number;
   organicVariation: boolean;
+}
+
+/**
+ * Sensibilidad de tinta que se puede elegir. Más arriba de 0,72 empiezan a contar como tinta
+ * las líneas guía y las letras de referencia que la plantilla imprime en gris claro.
+ */
+export const INK_THRESHOLD_RANGE = { min: 0.38, max: 0.72 } as const;
+
+export function clampInkThreshold(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_FONT_SETTINGS.inkThreshold;
+  return Math.min(INK_THRESHOLD_RANGE.max, Math.max(INK_THRESHOLD_RANGE.min, value));
 }
 
 export const DEFAULT_FONT_SETTINGS: FontSettings = {
@@ -42,12 +56,23 @@ export interface PersistedProject {
   settings: FontSettings;
   cells: Record<string, PersistedGlyph>;
   strokes: Record<string, DrawnStroke[]>;
+  bases?: Record<string, PersistedGlyph>;
   updatedAt: number;
+}
+
+export interface ProjectData {
+  /** Vacío si nunca se eligió un nombre (la interfaz usa el nombre por defecto del idioma). */
+  fontName: string;
+  settings: FontSettings;
+  cells: Record<string, GlyphBitmap>;
+  strokes: Record<string, DrawnStroke[]>;
+  bases: Record<string, GlyphBitmap>;
 }
 
 const DB_NAME = 'letra-a-fuente-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
+const PROJECT_KEY = 'current';
 
 export function packBits(data: Uint8Array): Uint8Array {
   const bytes = new Uint8Array(Math.ceil(data.length / 8));
@@ -95,94 +120,144 @@ export function deserializeCells(
   return out;
 }
 
+function storageError(err: unknown): AppError {
+  const name = err && typeof err === 'object' ? (err as { name?: string }).name : undefined;
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return new AppError('storage_quota', err);
+  }
+  return new AppError('storage_failed', err);
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const attempt = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
+      reject(new AppError('storage_unavailable'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let req: IDBOpenDBRequest;
+    try {
+      req = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      reject(new AppError('storage_unavailable', err));
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const forget = () => {
+        if (dbPromise === attempt) dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        forget();
+      };
+      db.onclose = forget;
+      resolve(db);
+    };
+    req.onerror = () => reject(new AppError('storage_unavailable', req.error));
+    req.onblocked = () => reject(new AppError('storage_unavailable'));
+  });
+  dbPromise = attempt;
+  attempt.catch(() => {
+    if (dbPromise === attempt) dbPromise = null;
+  });
+  return attempt;
+}
+
+/** Ejecuta una transacción y resuelve solo cuando se confirma; rechaza si falla o se aborta. */
+async function runTransaction<T>(
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest | void,
+): Promise<T | undefined> {
+  const db = await openDb();
+  return new Promise<T | undefined>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(STORE_NAME, mode);
+    } catch (err) {
+      if (dbPromise) dbPromise = null;
+      reject(storageError(err));
+      return;
+    }
+    let result: T | undefined;
+    let settled = false;
+    /** Error del pedido que falló: llega antes que el de la transacción. */
+    let requestError: unknown = null;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(storageError(err));
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    // Cuando falla un pedido (por ejemplo, por falta de espacio), su error sube a la transacción
+    // mientras `tx.error` todavía está vacío; recién al cancelarse la transacción lo completa.
+    // Se usa el primero que se conozca y, si todavía no hay ninguno, se espera la cancelación.
+    tx.onerror = (ev: Event) => {
+      const err = tx.error ?? (ev.target as { error?: unknown } | null)?.error ?? requestError;
+      if (err) fail(err);
+    };
+    tx.onabort = () => fail(tx.error ?? requestError);
+    try {
+      const req = work(tx.objectStore(STORE_NAME));
+      if (req) {
+        req.onsuccess = () => {
+          result = req.result as T;
+        };
+        req.onerror = () => {
+          requestError = req.error;
+        };
+      }
+    } catch (err) {
+      fail(err);
+      try {
+        tx.abort();
+      } catch {
+        // la transacción ya terminó
+      }
+    }
   });
 }
 
-export async function loadProjectFromDb(): Promise<{
-  fontName: string;
-  settings: FontSettings;
-  cells: Record<string, GlyphBitmap>;
-  strokes: Record<string, DrawnStroke[]>;
-} | null> {
-  try {
-    const db = await openDb();
-    return await new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get('current');
-      req.onsuccess = () => {
-        const rec = req.result as PersistedProject | undefined;
-        if (!rec) {
-          resolve(null);
-          return;
-        }
-        resolve({
-          fontName: rec.fontName || 'MiLetra',
-          settings: { ...DEFAULT_FONT_SETTINGS, ...rec.settings },
-          cells: deserializeCells(rec.cells || {}),
-          strokes: rec.strokes || {},
-        });
-      };
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
-  }
+function sanitizeSettings(saved: Partial<FontSettings> | undefined): FontSettings {
+  const settings = { ...DEFAULT_FONT_SETTINGS, ...saved };
+  // Versiones anteriores permitían una sensibilidad que ya captaba las guías grises
+  settings.inkThreshold = clampInkThreshold(settings.inkThreshold);
+  return settings;
 }
 
-export async function saveProjectToDb(payload: {
-  fontName: string;
-  settings: FontSettings;
-  cells: Record<string, GlyphBitmap>;
-  strokes: Record<string, DrawnStroke[]>;
-}): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      const record: PersistedProject = {
-        id: 'current',
-        fontName: payload.fontName,
-        settings: payload.settings,
-        cells: serializeCells(payload.cells),
-        strokes: payload.strokes,
-        updatedAt: Date.now(),
-      };
-      store.put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // Silenciar en modo privado / storage restringido
-  }
+export async function loadProjectFromDb(): Promise<ProjectData | null> {
+  const rec = await runTransaction<PersistedProject>('readonly', (store) => store.get(PROJECT_KEY));
+  if (!rec) return null;
+  return {
+    fontName: typeof rec.fontName === 'string' ? rec.fontName : '',
+    settings: sanitizeSettings(rec.settings),
+    cells: deserializeCells(rec.cells || {}),
+    strokes: rec.strokes || {},
+    bases: deserializeCells(rec.bases || {}),
+  };
 }
 
-export async function clearProjectDb(): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete('current');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // noop
-  }
+export async function saveProjectToDb(payload: ProjectData): Promise<void> {
+  const record: PersistedProject = {
+    id: PROJECT_KEY,
+    fontName: payload.fontName,
+    settings: payload.settings,
+    cells: serializeCells(payload.cells),
+    strokes: payload.strokes,
+    bases: serializeCells(payload.bases),
+    updatedAt: Date.now(),
+  };
+  await runTransaction('readwrite', (store) => store.put(record));
 }

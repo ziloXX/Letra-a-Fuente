@@ -10,6 +10,9 @@ interface HeaderProps {
   fontName: string;
   onChangeFontName: (name: string) => void;
   filledCount: number;
+  /** Todas las letras guardadas, también las de plantillas de otro idioma (las muestra la grilla). */
+  totalCellCount?: number;
+  canReset: boolean;
   onResetProject: () => void;
 }
 
@@ -19,29 +22,37 @@ export function Header({
   fontName,
   onChangeFontName,
   filledCount,
+  totalCellCount = filledCount,
+  canReset,
   onResetProject,
 }: HeaderProps) {
   const { locale, setLocale, t } = useI18n();
   const total = getTemplateLayout(locale).allCells.length;
   const ready = filledCount >= 20;
 
+  const tabs: Array<{ id: AppTab; icon: typeof Home; label: string }> = [
+    { id: 'home', icon: Home, label: t.header.tabs.home },
+    { id: 'capture', icon: PenTool, label: t.header.tabs.capture },
+    { id: 'grid', icon: Grid3X3, label: t.header.tabs.grid(totalCellCount) },
+    { id: 'studio', icon: Sparkles, label: t.header.tabs.studio },
+  ];
+
   return (
     <header className="app-header">
+      <h1 className="sr-only">Letra a Fuente</h1>
       <div className="header-inner">
-        <div
+        <button
+          type="button"
           className="brand-group"
-          role="button"
-          tabIndex={0}
           onClick={() => onSelectTab('home')}
-          onKeyDown={(e) => e.key === 'Enter' && onSelectTab('home')}
-          style={{ cursor: 'pointer' }}
+          aria-label={t.header.homeAria}
         >
           <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="brand-logo" />
-          <div>
-            <h1 className="brand-title">Letra a Fuente</h1>
-            <p className="brand-subtitle">{t.header.subtitle}</p>
-          </div>
-        </div>
+          <span className="brand-text">
+            <span className="brand-title">Letra a Fuente</span>
+            <span className="brand-subtitle">{t.header.subtitle}</span>
+          </span>
+        </button>
 
         <div className="header-controls">
           <label className="font-name-field" title={t.header.fontTitle}>
@@ -56,13 +67,13 @@ export function Header({
             />
           </label>
 
-          <div className="progress-pill" title={t.header.progressTitle}>
-            <span className={`progress-dot ${ready ? 'ready' : ''}`} />
+          <div className="progress-pill" title={t.header.progressTitle} aria-live="polite">
+            <span className={`progress-dot ${ready ? 'ready' : ''}`} aria-hidden="true" />
             <span>{t.header.lettersCount(filledCount, total)}</span>
           </div>
 
           <label className="lang-picker" title={t.header.languageAria}>
-            <Globe size={15} />
+            <Globe size={15} aria-hidden="true" />
             <select
               value={locale}
               onChange={(e) => setLocale(e.target.value as Locale)}
@@ -76,14 +87,15 @@ export function Header({
             </select>
           </label>
 
-          {filledCount > 0 && (
+          {canReset && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={onResetProject}
               title={t.header.clearTitle}
+              aria-label={t.header.clear}
             >
-              <RotateCcw size={15} />
+              <RotateCcw size={15} aria-hidden="true" />
               <span className="hide-mobile">{t.header.clear}</span>
             </button>
           )}
@@ -91,38 +103,18 @@ export function Header({
       </div>
 
       <nav className="nav-tabs" aria-label={t.header.navAria}>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === 'home' ? 'active' : ''}`}
-          onClick={() => onSelectTab('home')}
-        >
-          <Home size={16} />
-          {t.header.tabs.home}
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === 'capture' ? 'active' : ''}`}
-          onClick={() => onSelectTab('capture')}
-        >
-          <PenTool size={16} />
-          {t.header.tabs.capture}
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === 'grid' ? 'active' : ''}`}
-          onClick={() => onSelectTab('grid')}
-        >
-          <Grid3X3 size={16} />
-          {t.header.tabs.grid(filledCount)}
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === 'studio' ? 'active' : ''}`}
-          onClick={() => onSelectTab('studio')}
-        >
-          <Sparkles size={16} />
-          {t.header.tabs.studio}
-        </button>
+        {tabs.map(({ id, icon: Icon, label }) => (
+          <button
+            key={id}
+            type="button"
+            className={`nav-tab ${activeTab === id ? 'active' : ''}`}
+            aria-current={activeTab === id ? 'page' : undefined}
+            onClick={() => onSelectTab(id)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
       </nav>
     </header>
   );

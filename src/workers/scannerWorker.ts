@@ -1,127 +1,168 @@
 /**
- * Web Worker que ejecuta el escaneo de perspectiva y re-umbralización fuera del hilo UI.
+ * Web Worker que endereza las fotos y recorta las letras fuera del hilo de la interfaz.
+ * Guarda por foto (A/B) la imagen, la hoja enderezada y el mapa de tinta previo al umbral,
+ * así mover la sensibilidad solo repite la comparación y el recorte de celdas.
  */
 
-import type { Point } from '../core/imageOps';
+import { AppError, errorCodeOf, type AppErrorCode } from '../core/errors';
+import { rgbaToGray, type Point } from '../core/imageOps';
 import type { TemplateLocale } from '../core/layout';
 import {
-  computeInkMask,
-  detectPageId,
+  computeInkNorm,
+  detectPageInfo,
   extractCells,
   findMarkers,
+  quantizeInkNorm,
   straightenFromCorners,
+  thresholdInkQuantized,
   type GlyphBitmap,
+  type PageInfo,
 } from '../core/sheetScanner';
+
+export type SlotId = 'A' | 'B';
+type Quad = [Point, Point, Point, Point];
 
 export type ScannerWorkerRequest =
   | {
       type: 'SCAN_PHOTO';
       requestId: number;
-      slotId: string;
+      slotId: SlotId;
       locale: TemplateLocale;
       rgba: Uint8ClampedArray;
       width: number;
       height: number;
       threshold: number;
-      manualCorners?: [Point, Point, Point, Point];
-      forcedRotation?: number;
     }
   | {
-      type: 'RESCAN_CACHED';
+      type: 'RESCAN';
       requestId: number;
-      slotId: string;
+      slotId: SlotId;
       locale: TemplateLocale;
       threshold: number;
-      manualCorners?: [Point, Point, Point, Point];
+      manualCorners?: Quad;
       forcedRotation?: number;
     }
   | {
       type: 'RETHRESHOLD';
       requestId: number;
-      slotId: string;
-      locale: TemplateLocale;
+      slotId: SlotId;
       threshold: number;
     }
   | {
       type: 'OVERRIDE_PAGE';
       requestId: number;
-      slotId: string;
-      locale: TemplateLocale;
+      slotId: SlotId;
       pageId: 0 | 1;
       threshold: number;
+    }
+  | {
+      type: 'CLEAR_SLOT';
+      requestId: number;
+      slotId: SlotId;
     };
 
+export interface ExtractedCells {
+  /** Hoja usada para recortar (la elegida a mano tiene prioridad sobre la detectada). */
+  pageId: 0 | 1 | 'unknown';
+  page: PageInfo;
+  layoutLocale: TemplateLocale;
+  cells: Record<string, GlyphBitmap>;
+  emptyCellIds: string[];
+}
+
 export type ScannerWorkerResponse =
-  | {
+  | ({
       type: 'SCAN_RESULT';
       requestId: number;
-      slotId: string;
+      slotId: SlotId;
       status: 'ok';
-      corners: [Point, Point, Point, Point];
+      corners: Quad;
       rotationIndex: number;
-      pageId: 0 | 1;
       previewRgba: Uint8ClampedArray;
       previewW: number;
       previewH: number;
-      cells: Record<string, GlyphBitmap>;
-      emptyCellIds: string[];
-    }
+    } & ExtractedCells)
   | {
       type: 'SCAN_RESULT';
       requestId: number;
-      slotId: string;
+      slotId: SlotId;
       status: 'needs_corners';
       width: number;
       height: number;
     }
-  | {
-      type: 'RETHRESHOLD_RESULT';
+  | ({
+      type: 'CELLS_RESULT';
       requestId: number;
-      slotId: string;
-      pageId: 0 | 1;
-      cells: Record<string, GlyphBitmap>;
-      emptyCellIds: string[];
-    }
+      slotId: SlotId;
+    } & ExtractedCells)
   | {
       type: 'SCAN_ERROR';
       requestId: number;
-      slotId: string;
-      message: string;
+      slotId: SlotId;
+      code: AppErrorCode;
     };
+
+/**
+ * Lo que queda guardado de la hoja enderezada: solo el mapa de tinta (en un byte por píxel)
+ * y lo que se leyó de la hoja. La imagen enderezada en sí no se vuelve a usar.
+ */
+interface WarpedSheet {
+  width: number;
+  height: number;
+  norm: Uint8Array;
+  page: PageInfo;
+}
 
 interface CachedPhoto {
   rgba: Uint8ClampedArray;
   gray: Uint8Array;
   width: number;
   height: number;
-  locale: TemplateLocale;
-  corners?: [Point, Point, Point, Point];
+  /** Idioma a usar si la hoja no trae marca de idioma (el de la app al subirla). */
+  fallbackLocale: TemplateLocale;
+  corners?: Quad;
   rotationIndex: number;
-  warpedGray?: Uint8Array;
-  warpedW?: number;
-  warpedH?: number;
-  pageId: 0 | 1;
+  warped?: WarpedSheet;
+  pageOverride?: 0 | 1;
 }
 
-const cache = new Map<string, CachedPhoto>();
+const cache = new Map<SlotId, CachedPhoto>();
 
-function runStraightenAndExtract(
+function post(msg: ScannerWorkerResponse, transfer: Transferable[] = []): void {
+  (self as unknown as Worker).postMessage(msg, transfer);
+}
+
+function cellBuffers(cells: Record<string, GlyphBitmap>): Transferable[] {
+  return Object.values(cells).map((c) => c.data.buffer as ArrayBuffer);
+}
+
+function extract(entry: CachedPhoto, threshold: number): ExtractedCells {
+  const warped = entry.warped;
+  if (!warped) throw new AppError('cache_miss');
+  const pageId = entry.pageOverride ?? warped.page.pageId;
+  const layoutLocale = warped.page.locale ?? entry.fallbackLocale;
+  const base = {
+    pageId,
+    page: warped.page,
+    layoutLocale,
+  };
+  if (pageId === 'unknown') {
+    return { ...base, cells: {}, emptyCellIds: [] };
+  }
+  const mask = thresholdInkQuantized(warped.norm, threshold);
+  const { cells, emptyCellIds } = extractCells(mask, warped.width, warped.height, pageId, layoutLocale);
+  return { ...base, cells, emptyCellIds };
+}
+
+function straightenAndExtract(
   entry: CachedPhoto,
   requestId: number,
-  slotId: string,
+  slotId: SlotId,
   threshold: number,
-  corners: [Point, Point, Point, Point],
+  corners: Quad,
   forcedRotation?: number,
-): ScannerWorkerResponse {
-  const {
-    warpedGray,
-    warpedW,
-    warpedH,
-    previewRgba,
-    previewW,
-    previewH,
-    rotationIndex,
-  } = straightenFromCorners(
+): void {
+  const straight = straightenFromCorners(
     entry.gray,
     entry.rgba,
     entry.width,
@@ -129,143 +170,113 @@ function runStraightenAndExtract(
     corners,
     forcedRotation,
   );
-
-  const pageId = detectPageId(warpedGray, warpedW, warpedH);
   entry.corners = corners;
-  entry.rotationIndex = rotationIndex;
-  entry.warpedGray = warpedGray;
-  entry.warpedW = warpedW;
-  entry.warpedH = warpedH;
-  entry.pageId = pageId;
+  entry.rotationIndex = straight.rotationIndex;
+  entry.pageOverride = undefined;
+  entry.warped = undefined;
+  entry.warped = {
+    width: straight.warpedW,
+    height: straight.warpedH,
+    norm: quantizeInkNorm(computeInkNorm(straight.warpedGray, straight.warpedW, straight.warpedH)),
+    page: detectPageInfo(straight.warpedGray, straight.warpedW, straight.warpedH),
+  };
 
-  const mask = computeInkMask(warpedGray, warpedW, warpedH, threshold);
-  const { cells, emptyCellIds } = extractCells(mask, warpedW, warpedH, pageId, entry.locale);
+  const extracted = extract(entry, threshold);
+  post(
+    {
+      type: 'SCAN_RESULT',
+      requestId,
+      slotId,
+      status: 'ok',
+      corners,
+      rotationIndex: straight.rotationIndex,
+      previewRgba: straight.previewRgba,
+      previewW: straight.previewW,
+      previewH: straight.previewH,
+      ...extracted,
+    },
+    [straight.previewRgba.buffer as ArrayBuffer, ...cellBuffers(extracted.cells)],
+  );
+}
 
-  return {
+function needsCorners(requestId: number, slotId: SlotId, entry: CachedPhoto): void {
+  post({
     type: 'SCAN_RESULT',
     requestId,
     slotId,
-    status: 'ok',
-    corners,
-    rotationIndex,
-    pageId,
-    previewRgba,
-    previewW,
-    previewH,
-    cells,
-    emptyCellIds,
-  };
+    status: 'needs_corners',
+    width: entry.width,
+    height: entry.height,
+  });
+}
+
+function requireEntry(slotId: SlotId): CachedPhoto {
+  const entry = cache.get(slotId);
+  if (!entry) throw new AppError('cache_miss');
+  return entry;
+}
+
+function handle(msg: ScannerWorkerRequest): void {
+  switch (msg.type) {
+    case 'SCAN_PHOTO': {
+      const entry: CachedPhoto = {
+        rgba: msg.rgba,
+        gray: rgbaToGray(msg.rgba, msg.width, msg.height),
+        width: msg.width,
+        height: msg.height,
+        fallbackLocale: msg.locale,
+        rotationIndex: 0,
+      };
+      cache.set(msg.slotId, entry);
+      const corners = findMarkers(entry.gray, entry.width, entry.height);
+      if (!corners) {
+        needsCorners(msg.requestId, msg.slotId, entry);
+        return;
+      }
+      straightenAndExtract(entry, msg.requestId, msg.slotId, msg.threshold, corners);
+      return;
+    }
+
+    case 'RESCAN': {
+      const entry = requireEntry(msg.slotId);
+      entry.fallbackLocale = msg.locale;
+      const corners = msg.manualCorners ?? entry.corners ?? findMarkers(entry.gray, entry.width, entry.height);
+      if (!corners) {
+        needsCorners(msg.requestId, msg.slotId, entry);
+        return;
+      }
+      straightenAndExtract(entry, msg.requestId, msg.slotId, msg.threshold, corners, msg.forcedRotation);
+      return;
+    }
+
+    case 'RETHRESHOLD':
+    case 'OVERRIDE_PAGE': {
+      const entry = requireEntry(msg.slotId);
+      if (msg.type === 'OVERRIDE_PAGE') entry.pageOverride = msg.pageId;
+      const extracted = extract(entry, msg.threshold);
+      post(
+        { type: 'CELLS_RESULT', requestId: msg.requestId, slotId: msg.slotId, ...extracted },
+        cellBuffers(extracted.cells),
+      );
+      return;
+    }
+
+    case 'CLEAR_SLOT':
+      cache.delete(msg.slotId);
+      return;
+  }
 }
 
 self.onmessage = (ev: MessageEvent<ScannerWorkerRequest>) => {
   const msg = ev.data;
   try {
-    if (msg.type === 'SCAN_PHOTO') {
-      const gray = new Uint8Array(msg.width * msg.height);
-      for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
-        gray[i] = Math.round(
-          0.299 * msg.rgba[j] + 0.587 * msg.rgba[j + 1] + 0.114 * msg.rgba[j + 2],
-        );
-      }
-      const entry: CachedPhoto = {
-        rgba: msg.rgba,
-        gray,
-        width: msg.width,
-        height: msg.height,
-        locale: msg.locale,
-        rotationIndex: msg.forcedRotation ?? 0,
-        pageId: 0,
-      };
-      cache.set(msg.slotId, entry);
-
-      const corners = msg.manualCorners ?? findMarkers(gray, msg.width, msg.height);
-      if (!corners) {
-        self.postMessage({
-          type: 'SCAN_RESULT',
-          requestId: msg.requestId,
-          slotId: msg.slotId,
-          status: 'needs_corners',
-          width: msg.width,
-          height: msg.height,
-        } satisfies ScannerWorkerResponse);
-        return;
-      }
-
-      const res = runStraightenAndExtract(
-        entry,
-        msg.requestId,
-        msg.slotId,
-        msg.threshold,
-        corners,
-        msg.forcedRotation,
-      );
-      self.postMessage(res);
-      return;
-    }
-
-    if (msg.type === 'RESCAN_CACHED') {
-      const entry = cache.get(msg.slotId);
-      if (!entry) return;
-      entry.locale = msg.locale;
-      const corners = msg.manualCorners ?? entry.corners ?? findMarkers(entry.gray, entry.width, entry.height);
-      if (!corners) {
-        self.postMessage({
-          type: 'SCAN_RESULT',
-          requestId: msg.requestId,
-          slotId: msg.slotId,
-          status: 'needs_corners',
-          width: entry.width,
-          height: entry.height,
-        } satisfies ScannerWorkerResponse);
-        return;
-      }
-      const res = runStraightenAndExtract(
-        entry,
-        msg.requestId,
-        msg.slotId,
-        msg.threshold,
-        corners,
-        msg.forcedRotation,
-      );
-      self.postMessage(res);
-      return;
-    }
-
-    if (msg.type === 'RETHRESHOLD' || msg.type === 'OVERRIDE_PAGE') {
-      const entry = cache.get(msg.slotId);
-      if (!entry || !entry.warpedGray || !entry.warpedW || !entry.warpedH) return;
-      entry.locale = msg.locale;
-      if (msg.type === 'OVERRIDE_PAGE') {
-        entry.pageId = msg.pageId;
-      }
-      const mask = computeInkMask(
-        entry.warpedGray,
-        entry.warpedW,
-        entry.warpedH,
-        msg.threshold,
-      );
-      const { cells, emptyCellIds } = extractCells(
-        mask,
-        entry.warpedW,
-        entry.warpedH,
-        entry.pageId,
-        entry.locale,
-      );
-      self.postMessage({
-        type: 'RETHRESHOLD_RESULT',
-        requestId: msg.requestId,
-        slotId: msg.slotId,
-        pageId: entry.pageId,
-        cells,
-        emptyCellIds,
-      } satisfies ScannerWorkerResponse);
-    }
+    handle(msg);
   } catch (err) {
-    self.postMessage({
+    post({
       type: 'SCAN_ERROR',
       requestId: msg.requestId,
       slotId: msg.slotId,
-      message: err instanceof Error ? err.message : 'Error procesando la foto',
-    } satisfies ScannerWorkerResponse);
+      code: errorCodeOf(err, 'scan_failed'),
+    });
   }
 };

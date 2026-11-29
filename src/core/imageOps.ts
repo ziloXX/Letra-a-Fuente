@@ -2,6 +2,8 @@
  * Primitivas rápidas de visión por computadora sobre typed arrays (sin dependencias DOM).
  */
 
+import { AppError } from './errors';
+
 export type Point = [number, number];
 
 export interface ComponentStat {
@@ -308,7 +310,8 @@ export function solveHomography(src: Point[], dst: Point[]): Float64Array {
     }
     const diag = A[col][col];
     if (Math.abs(diag) < 1e-12) {
-      throw new Error('Los puntos de perspectiva son colineales.');
+      // Puntos de perspectiva colineales: la foto no se puede enderezar
+      throw new AppError('scan_failed');
     }
     for (let r = col + 1; r < n; r++) {
       const factor = A[r][col] / diag;

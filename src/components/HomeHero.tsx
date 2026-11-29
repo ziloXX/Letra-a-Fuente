@@ -2,7 +2,8 @@ import { Camera, Download, PenTool, ShieldCheck, Sparkles, Wand2 } from 'lucide-
 import { useI18n } from '../i18n';
 
 interface HomeHeroProps {
-  filledCount: number;
+  /** Letras guardadas, también las de plantillas de otro idioma. */
+  letterCount: number;
   onStartPhotos: () => void;
   onStartDraw: () => void;
   onLoadDemo: () => void;
@@ -10,7 +11,7 @@ interface HomeHeroProps {
 }
 
 export function HomeHero({
-  filledCount,
+  letterCount,
   onStartPhotos,
   onStartDraw,
   onLoadDemo,
@@ -23,26 +24,26 @@ export function HomeHero({
     <div className="hero-wrapper">
       <section className="hero-banner">
         <span className="hero-eyebrow">
-          <Sparkles size={14} /> {t.home.eyebrow}
+          <Sparkles size={14} aria-hidden="true" /> {t.home.eyebrow}
         </span>
         <h2 className="hero-title">{t.home.title}</h2>
         <p className="hero-lead">{t.home.lead}</p>
 
         <div className="hero-actions">
-          {filledCount > 0 ? (
+          {letterCount > 0 ? (
             <button type="button" className="btn btn-primary" onClick={onOpenStudio}>
-              <Sparkles size={18} />
-              {t.home.openStudio(filledCount)}
+              <Sparkles size={18} aria-hidden="true" />
+              {t.home.openStudio(letterCount)}
             </button>
           ) : (
             <button type="button" className="btn btn-accent" onClick={onStartDraw}>
-              <PenTool size={18} />
+              <PenTool size={18} aria-hidden="true" />
               {t.home.drawNoPrinter}
             </button>
           )}
 
           <button type="button" className="btn btn-secondary" onClick={onLoadDemo}>
-            <Wand2 size={18} />
+            <Wand2 size={18} aria-hidden="true" />
             {t.home.trySample}
           </button>
         </div>
@@ -52,18 +53,18 @@ export function HomeHero({
         <article className="mode-card">
           <div>
             <div className="mode-icon">
-              <Camera size={24} />
+              <Camera size={24} aria-hidden="true" />
             </div>
             <h2>{t.home.printerCard.title}</h2>
             <p>{t.home.printerCard.body}</p>
           </div>
           <div className="mode-footer">
             <button type="button" className="btn btn-primary" onClick={onStartPhotos}>
-              <Camera size={17} />
+              <Camera size={17} aria-hidden="true" />
               {t.home.printerCard.uploadBtn}
             </button>
             <a className="btn btn-secondary" href={plantillaUrl} download={t.defaults.templateFileName}>
-              <Download size={17} />
+              <Download size={17} aria-hidden="true" />
               {t.home.printerCard.downloadBtn}
             </a>
           </div>
@@ -72,14 +73,14 @@ export function HomeHero({
         <article className="mode-card">
           <div>
             <div className="mode-icon" style={{ background: '#faeae5', color: '#c84b31' }}>
-              <PenTool size={24} />
+              <PenTool size={24} aria-hidden="true" />
             </div>
             <h2>{t.home.drawCard.title}</h2>
             <p>{t.home.drawCard.body}</p>
           </div>
           <div className="mode-footer">
             <button type="button" className="btn btn-accent" onClick={onStartDraw}>
-              <PenTool size={17} />
+              <PenTool size={17} aria-hidden="true" />
               {t.home.drawCard.startBtn}
             </button>
           </div>
@@ -88,7 +89,7 @@ export function HomeHero({
 
       <section className="features-strip">
         <div className="feature-pill">
-          <Sparkles size={18} color="#c84b31" style={{ flexShrink: 0, marginTop: 2 }} />
+          <Sparkles size={18} aria-hidden="true" color="#c84b31" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>{t.home.features.noRepeatTitle}</strong>
             {t.home.features.noRepeatBefore}
@@ -101,7 +102,7 @@ export function HomeHero({
           </div>
         </div>
         <div className="feature-pill">
-          <PenTool size={18} color="#1b2a5b" style={{ flexShrink: 0, marginTop: 2 }} />
+          <PenTool size={18} aria-hidden="true" color="#1b2a5b" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>{t.home.features.fixAnyTitle}</strong>
             {t.home.features.fixAnyBefore}
@@ -112,7 +113,7 @@ export function HomeHero({
           </div>
         </div>
         <div className="feature-pill">
-          <ShieldCheck size={18} color="#1f7a4d" style={{ flexShrink: 0, marginTop: 2 }} />
+          <ShieldCheck size={18} aria-hidden="true" color="#1f7a4d" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>{t.home.features.privateTitle}</strong>
             {t.home.features.privateBody}

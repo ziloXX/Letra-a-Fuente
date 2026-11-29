@@ -21,7 +21,6 @@ export const ROWS = 9;
 export const CELL_W = (GRID_X1 - GRID_X0) / COLS;
 export const CELL_H = (GRID_Y1 - GRID_Y0) / ROWS;
 
-export const LABEL_H = 5.0;
 export const CAP_Y = 9.0;
 export const MID_Y = 13.8;
 export const BASE_Y = 18.6;
@@ -49,7 +48,7 @@ export const GUIDES_RATIO = {
 
 export type TemplateLocale = 'en' | 'es' | 'pt' | 'fr' | 'de';
 
-export const LOWER = Array.from('abcdefghijklmnñopqrstuvwxyz');
+const ES_LOWER = Array.from('abcdefghijklmnñopqrstuvwxyz');
 
 const RAW_TEMPLATE_PAGES: Record<TemplateLocale, readonly [readonly string[], readonly string[]]> = {
   en: [
@@ -62,7 +61,7 @@ const RAW_TEMPLATE_PAGES: Record<TemplateLocale, readonly [readonly string[], re
     ],
   ],
   es: [
-    [...LOWER, ...LOWER, ...Array.from('áéíóúü'), '¡', '¿', '♥'],
+    [...ES_LOWER, ...ES_LOWER, ...Array.from('áéíóúü'), '¡', '¿', '♥'],
     [
       ...Array.from('ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'),
       ...Array.from('ÁÉÍÓÚ'),
@@ -117,43 +116,47 @@ const RAW_TEMPLATE_PAGES: Record<TemplateLocale, readonly [readonly string[], re
   ],
 };
 
-export const PAGES: readonly (readonly string[])[] = RAW_TEMPLATE_PAGES.es;
-
 export type GlyphBlockId = 'lower-a' | 'lower-b' | 'upper' | 'symbols';
 
-export interface GlyphBlockMeta {
-  id: GlyphBlockId;
-  title: string;
-  shortTitle: string;
-  description: string;
+/** Orden en que se muestran los bloques de letras en la interfaz. */
+export const GLYPH_BLOCK_IDS: readonly GlyphBlockId[] = ['lower-a', 'lower-b', 'upper', 'symbols'];
+
+export const TEMPLATE_LOCALES: readonly TemplateLocale[] = ['en', 'es', 'pt', 'fr', 'de'];
+
+/**
+ * Marca de idioma impresa en el margen inferior de cada hoja: 3 cuadraditos de datos
+ * (bit alto primero) y un cuarto de paridad que deja siempre una cantidad impar de cuadros.
+ * Las hojas impresas antes de esta marca no tienen ningún cuadro en esa zona.
+ */
+export const LANG_MARK = {
+  size: 4.0,
+  y: 282.0,
+  xs: [130.0, 137.0, 144.0, 151.0],
+} as const;
+
+export const LANG_CODES: Readonly<Record<TemplateLocale, readonly [0 | 1, 0 | 1, 0 | 1]>> = {
+  en: [0, 0, 1],
+  es: [0, 1, 0],
+  pt: [0, 1, 1],
+  fr: [1, 0, 0],
+  de: [1, 0, 1],
+};
+
+export function langMarkBits(locale: TemplateLocale): [0 | 1, 0 | 1, 0 | 1, 0 | 1] {
+  const [a, b, c] = LANG_CODES[locale];
+  const parity = (a + b + c) % 2 === 0 ? 1 : 0;
+  return [a, b, c, parity];
 }
 
-export const GLYPH_BLOCKS: readonly GlyphBlockMeta[] = [
-  {
-    id: 'lower-a',
-    title: '1. Minúsculas',
-    shortTitle: 'Minúsculas',
-    description: 'a–z, ñ y vocales con tilde (con esto ya podés probar frases completas)',
-  },
-  {
-    id: 'lower-b',
-    title: '2. Segunda versión',
-    shortTitle: '2da versión',
-    description: 'Escribilas otra vez para que las letras repetidas nunca salgan iguales',
-  },
-  {
-    id: 'upper',
-    title: '3. Mayúsculas',
-    shortTitle: 'Mayúsculas',
-    description: 'A–Z, Ñ y vocales acentuadas en mayúscula',
-  },
-  {
-    id: 'symbols',
-    title: '4. Números y signos',
-    shortTitle: 'Signos',
-    description: '0–9, puntuación, ¡ ¿ y ♥',
-  },
-];
+export function localeFromLangBits(bits: readonly number[]): TemplateLocale | null {
+  if (bits.length !== 4) return null;
+  if ((bits[0] + bits[1] + bits[2] + bits[3]) % 2 !== 1) return null;
+  for (const loc of TEMPLATE_LOCALES) {
+    const code = LANG_CODES[loc];
+    if (code[0] === bits[0] && code[1] === bits[1] && code[2] === bits[2]) return loc;
+  }
+  return null;
+}
 
 export interface CellSpec {
   id: string;
@@ -216,12 +219,17 @@ export function cellCropBoxPx(i: number, scale = SCALE_PX_PER_MM): {
   return { x0, y0, x1, y1, basePx };
 }
 
+function isSingleCodePoint(ch: string): boolean {
+  return ch.length > 0 && ch.length <= 2 && Array.from(ch).length === 1;
+}
+
+/** Cualquier minúscula Unicode (incluye ß, œ, ä, ö, õ, ÿ, etc.). */
 export function isLowercaseChar(ch: string): boolean {
-  return /^[a-zñáéíóúüàâãçèêëîïôùûœß]$/.test(ch);
+  return isSingleCodePoint(ch) && ch.toLowerCase() === ch && ch.toUpperCase() !== ch;
 }
 
 export function isUppercaseChar(ch: string): boolean {
-  return /^[A-ZÑÁÉÍÓÚÀÂÃÇÈÊÍÔÕÚŒÄÖÜ]$/.test(ch);
+  return isSingleCodePoint(ch) && ch.toUpperCase() === ch && ch.toLowerCase() !== ch;
 }
 
 export function isDescenderChar(ch: string): boolean {
@@ -300,6 +308,17 @@ export function getTemplateLayout(locale: TemplateLocale): TemplateLayout {
   return TEMPLATE_LAYOUTS[locale] ?? TEMPLATE_LAYOUTS.en;
 }
 
+/** Busca la celda en el idioma indicado y, si no está, en las plantillas de los otros idiomas. */
+export function findCellSpec(id: string, preferred: TemplateLocale): CellSpec | null {
+  const own = getTemplateLayout(preferred).cellById[id];
+  if (own) return own;
+  for (const loc of TEMPLATE_LOCALES) {
+    const spec = TEMPLATE_LAYOUTS[loc].cellById[id];
+    if (spec) return spec;
+  }
+  return null;
+}
+
 export function migrateLegacyCellKey(key: string): string {
   if (key.startsWith('v0:') || key.startsWith('v1:')) return key;
   const legacy = TEMPLATE_LAYOUTS.es.cellByLegacyId[key];
@@ -316,8 +335,3 @@ export function migrateLegacyMap<T>(record: Record<string, T>): Record<string, T
   }
   return out;
 }
-
-export const ALL_CELLS: readonly CellSpec[] = TEMPLATE_LAYOUTS.es.allCells;
-export const CELL_BY_ID: Readonly<Record<string, CellSpec>> = TEMPLATE_LAYOUTS.es.cellById;
-export const CELLS_BY_BLOCK: Readonly<Record<GlyphBlockId, readonly CellSpec[]>> =
-  TEMPLATE_LAYOUTS.es.cellsByBlock;

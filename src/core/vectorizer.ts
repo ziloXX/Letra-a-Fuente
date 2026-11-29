@@ -1,6 +1,6 @@
 /**
- * Vectorizador MIT puro en TypeScript (estilo Potrace) + igualado de altura (evenFit).
- * Convierte máscaras binarias de tinta a curvas Bézier cúbicas válidas para CFF OpenType (y hacia arriba).
+ * Vectorizador en TypeScript (estilo Potrace) + igualado de altura (evenFit).
+ * Convierte máscaras binarias de tinta en curvas Bézier cúbicas con el eje Y hacia arriba.
  */
 
 import { connectedComponents, morphAdjustMask, type Point } from './imageOps';
@@ -325,9 +325,14 @@ export function fitCubicContours(loops: Point[][], smoothing = 0.85): Contour[] 
   return contours;
 }
 
+/** Letras con cedilla: la cola puede estar pegada al cuerpo y no debe contar en la altura. */
+const CEDILLA_CHARS = 'çÇ';
+const CEDILLA_CLIP_PX = 2;
+
 export function bodyMetrics(
   bm: GlyphBitmap,
   marked = false,
+  clipBelowBase = false,
 ): { heightMm: number; botMm: number } {
   const { count, stats } = connectedComponents(bm.data, bm.width, bm.height);
   if (count === 0) return { heightMm: X_MM, botMm: 0 };
@@ -353,6 +358,9 @@ export function bodyMetrics(
     if (stats[k].y < minY) minY = stats[k].y;
     if (stats[k].y + stats[k].height > maxY) maxY = stats[k].y + stats[k].height;
   }
+  if (clipBelowBase) {
+    maxY = Math.max(minY + 1, Math.min(maxY, Math.round(bm.basePx) + CEDILLA_CLIP_PX));
+  }
 
   const top = (bm.basePx - minY) / SCALE_PX_PER_MM;
   const bot = (bm.basePx - maxY) / SCALE_PX_PER_MM;
@@ -366,8 +374,8 @@ export function evenFit(
   if (!isLowercaseChar(ch)) {
     return { scale: 1.0, bot: 0.0, dest: 0.0 };
   }
-  const marked = 'ijñáàâãäçéèêëíîïóòôõöúùûü'.includes(ch);
-  const { heightMm, botMm } = bodyMetrics(bm, marked);
+  const marked = 'ijñáàâãäçéèêëíîïóòôõöúùûüÿ'.includes(ch);
+  const { heightMm, botMm } = bodyMetrics(bm, marked, CEDILLA_CHARS.includes(ch));
   const mult = isAscenderChar(ch) ? 1.3 : isDescenderChar(ch) ? 1.45 : 1.0;
   const target = X_MM * mult;
   const k = Math.max(0.6, Math.min(1.8, target / Math.max(heightMm, 0.5)));
@@ -393,13 +401,42 @@ export interface TraceOptions {
   smoothing: number;
 }
 
+/** Manchas de tinta hasta este tamaño (en píxeles) son puntos: los de i, j, !, ., : o la diéresis. */
+const SMALL_DOT_MAX_AREA = 45;
+/** Con «Más fino» se aceptan contornos más chicos: lo que sobrevive de un trazo adelgazado. */
+const THIN_TURDSIZE = 4;
+const DEFAULT_TURDSIZE = 12;
+
+/**
+ * Adelgaza o engrosa la tinta. Al adelgazar, los puntos chiquitos quedan como estaban:
+ * erosionarlos los dejaría tan chicos que desaparecerían de la fuente.
+ */
+function adjustThickness(bm: GlyphBitmap, thickness: number): Uint8Array {
+  if (thickness === 0) return bm.data;
+  const adjusted = morphAdjustMask(bm.data, bm.width, bm.height, thickness);
+  if (thickness > 0) return adjusted;
+  const { count, labels, stats } = connectedComponents(bm.data, bm.width, bm.height);
+  const keep = new Uint8Array(count + 1);
+  let any = false;
+  for (let k = 1; k <= count; k++) {
+    if (stats[k].area <= SMALL_DOT_MAX_AREA) {
+      keep[k] = 1;
+      any = true;
+    }
+  }
+  if (!any) return adjusted;
+  for (let i = 0; i < labels.length; i++) {
+    if (keep[labels[i]]) adjusted[i] = 1;
+  }
+  return adjusted;
+}
+
 export function traceGlyph(
   ch: string,
   bm: GlyphBitmap,
   opts: TraceOptions,
 ): TracedGlyph | null {
-  const adjustedData =
-    opts.thickness !== 0 ? morphAdjustMask(bm.data, bm.width, bm.height, opts.thickness) : bm.data;
+  const adjustedData = adjustThickness(bm, opts.thickness);
 
   const adjustedBm: GlyphBitmap = {
     ...bm,
@@ -425,7 +462,8 @@ export function traceGlyph(
 
   const inkW = ((maxX - minX + 1) / SCALE_PX_PER_MM) * UNITS_PER_MM * scale;
 
-  const loops = extractPixelLoops(adjustedData, adjustedBm.width, adjustedBm.height, 12);
+  const turdsize = opts.thickness < 0 ? THIN_TURDSIZE : DEFAULT_TURDSIZE;
+  const loops = extractPixelLoops(adjustedData, adjustedBm.width, adjustedBm.height, turdsize);
   if (loops.length === 0) return null;
 
   const pxContours = fitCubicContours(loops, opts.smoothing);

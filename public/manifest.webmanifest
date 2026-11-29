@@ -1,12 +1,31 @@
 {
   "name": "Letra a Fuente",
   "short_name": "Letra a Fuente",
-  "description": "Turn your handwriting into an installable font from photos or by drawing with your finger.",
+  "description": "Turn your handwriting into an installable font using paper photos or by drawing directly on screen.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f6f2e9",
   "theme_color": "#1b2a5b",
   "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",

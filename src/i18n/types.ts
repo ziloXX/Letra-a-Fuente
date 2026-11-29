@@ -1,3 +1,4 @@
+import type { AppErrorCode } from '../core/errors';
 import type { GlyphBlockId } from '../core/layout';
 
 export type Locale = 'en' | 'es' | 'pt' | 'fr' | 'de';
@@ -12,6 +13,15 @@ export const LOCALE_OPTIONS: ReadonlyArray<{ code: Locale; nativeName: string }>
   { code: 'de', nativeName: 'Deutsch' },
 ];
 
+export interface WebKitReadmeParams {
+  name: string;
+  fontFile: string;
+  fontA: string;
+  fontB: string;
+  example: string;
+  script: string;
+}
+
 export interface Translations {
   meta: {
     title: string;
@@ -22,8 +32,12 @@ export interface Translations {
     demoFontName: string;
     templateFileName: string;
   };
+  app: {
+    loading: string;
+  };
   header: {
     subtitle: string;
+    homeAria: string;
     fontLabel: string;
     fontTitle: string;
     fontAria: string;
@@ -39,6 +53,27 @@ export interface Translations {
       grid: (count: number) => string;
       studio: string;
     };
+  };
+  confirm: {
+    cancel: string;
+    demoTitle: string;
+    demoBody: (count: number) => string;
+    demoConfirm: string;
+    resetTitle: string;
+    resetBody: (count: number) => string;
+    resetConfirm: string;
+    deleteOtherTitle: string;
+    deleteOtherBody: (count: number) => string;
+    deleteOtherConfirm: string;
+  };
+  undo: {
+    action: string;
+    dismiss: string;
+    demoLoaded: string;
+    projectReset: string;
+    letterDeleted: (label: string) => string;
+    otherDeleted: (count: number) => string;
+    photoRemoved: (photoNumber: number) => string;
   };
   home: {
     eyebrow: string;
@@ -84,8 +119,6 @@ export interface Translations {
     GlyphBlockId,
     {
       title: string;
-      shortTitle: string;
-      description: string;
     }
   >;
   draw: {
@@ -95,6 +128,7 @@ export interface Translations {
     blocksAria: string;
     blockReady: (done: number, total: number) => string;
     charsAria: string;
+    padAria: (label: string) => string;
     toolSection: string;
     pen: string;
     eraser: string;
@@ -108,6 +142,8 @@ export interface Translations {
     };
     undo: string;
     clearLetter: string;
+    restoreOriginal: string;
+    photoLayerHint: string;
     tipLabel: string;
     tipBody: string;
     prev: string;
@@ -119,9 +155,13 @@ export interface Translations {
     howToBefore: string;
     howToStrong: string;
     howToAfter: string;
+    languageReminder: (language: string) => string;
     downloadTemplate: string;
     duplicateTitle: (sheetNum: number) => string;
     duplicateBody: string;
+    otherLanguageTitle: (language: string) => string;
+    otherLanguageBody: string;
+    switchAppLanguage: (language: string) => string;
     sensitivity: string;
     strictHint: string;
     sensitiveHint: string;
@@ -129,6 +169,11 @@ export interface Translations {
     sheetBadge: (sheetNum: number, count: number) => string;
     processing: string;
     needsCorners: string;
+    uncertainBadge: string;
+    uncertainTitle: string;
+    uncertainBody: string;
+    uncertainLayoutBody: string;
+    pickSheet: (sheetNum: number) => string;
     error: string;
     idleBody: string;
     emptyLetters: (count: number) => string;
@@ -136,17 +181,20 @@ export interface Translations {
     choosePhoto: string;
     changePhoto: string;
     camera: string;
+    /** Nombre para lectores de pantalla de un botón de una foto: «Elegir foto (Foto 1)». */
+    slotAction: (action: string, slotName: string) => string;
     corners: string;
     rotate: string;
     rotateTitle: string;
     switchSheet: (nextSheet: number) => string;
     removePhotoTitle: string;
-    openError: string;
     cornerModal: {
-      aria: string;
       title: string;
       subtitle: string;
+      keyboardHint: string;
       imgAlt: string;
+      handleNames: [string, string, string, string];
+      handleAria: (name: string) => string;
       cancel: string;
       confirm: string;
     };
@@ -161,7 +209,12 @@ export interface Translations {
     blockDone: (done: number, total: number) => string;
     photoBadge: string;
     drawnBadge: string;
+    editedBadge: string;
+    editAria: (label: string) => string;
     deleteAria: (label: string) => string;
+    otherTitle: string;
+    otherBody: (count: number) => string;
+    otherDeleteAll: string;
   };
   preview: {
     sampleText: string;
@@ -170,6 +223,8 @@ export interface Translations {
     emptyCta: string;
     errorPrefix: string;
     loading: string;
+    previewFailed: string;
+    textareaLabel: string;
     textareaPlaceholder: string;
     paperAria: string;
     papers: {
@@ -186,6 +241,8 @@ export interface Translations {
       burgundy: string;
     };
     saveImage: string;
+    /** Nombre base del archivo de imagen (sin extensión). */
+    imageFileName: string;
     settingsTitle: string;
     equalizeTitle: string;
     equalizeDesc: string;
@@ -217,15 +274,35 @@ export interface Translations {
     appsLabel: string;
     appsBodyBefore: string;
     appsBodyAfter: string;
+    wordLabel: string;
+    wordBody: string;
+    limitsTitle: string;
+    canvaBody: string;
+    onlineBody: string;
+    mobileBody: string;
     webSummary: string;
     downloadZip: string;
+    preparingZip: string;
+    updating: string;
     versionA: string;
     versionB: string;
     cssLabel: string;
+    /** Nombre de clase del código de ejemplo para la página web (letras, números y guiones). */
+    cssClassName: string;
     copy: string;
     copied: string;
   };
-  errors: {
-    buildFont: string;
+  webKit: {
+    /** Nombres base de archivo, sin extensión. */
+    zipName: string;
+    readmeName: string;
+    exampleName: string;
+    scriptName: string;
+    pageTitle: (name: string) => string;
+    sampleText: string;
+    singleFileText: string;
+    placeholder: string;
+    readme: (p: WebKitReadmeParams) => string;
   };
+  errors: Record<AppErrorCode, string>;
 }

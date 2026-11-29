@@ -3,6 +3,8 @@
  * e inyector de tablas SFNT con recálculo exacto de checksums y head.checkSumAdjustment.
  */
 
+import { AppError } from './errors';
+
 function writeAsciiTag(view: DataView, offset: number, tag: string): void {
   for (let i = 0; i < 4; i++) {
     view.setUint8(offset + i, tag.charCodeAt(i) & 0xff);
@@ -159,7 +161,7 @@ export function injectSfntTable(
   tableBytes: Uint8Array,
 ): ArrayBuffer {
   if (tag.length !== 4) {
-    throw new Error(`Tag SFNT inválido: ${tag}`);
+    throw new AppError('font_build');
   }
   const srcView = new DataView(otfBuffer);
   const srcBytes = new Uint8Array(otfBuffer);

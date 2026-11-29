@@ -1,6 +1,8 @@
 /**
- * Glifos sintetizados a partir de los propios trazos del usuario (=, ^, <, >) y ♥ prolijo opcional.
- * Mantiene orientación CFF válida al espejar contornos.
+ * Caracteres sintetizados a partir de los propios trazos del usuario:
+ * =, ^, <, >, comillas y apóstrofos tipográficos, rayas, puntos suspensivos,
+ * mayúsculas acentuadas que no están en la plantilla (Î, Ï, Û, Ù, Ë, Ÿ, Ü) y ♥ prolijo opcional.
+ * Mantiene la orientación de contornos válida al espejar o rotar.
  */
 
 import type { Point } from './imageOps';
@@ -13,6 +15,9 @@ import {
 } from './vectorizer';
 
 const X_MM = 5.4;
+const X_HEIGHT_UNITS = X_MM * UNITS_PER_MM;
+
+type Bbox = [number, number, number, number];
 
 function mapContours(contours: Contour[], fn: (x: number, y: number) => Point): Contour[] {
   return contours.map((c) => ({
@@ -30,7 +35,7 @@ function mapContours(contours: Contour[], fn: (x: number, y: number) => Point): 
   }));
 }
 
-function contoursBbox(contours: Contour[]): [number, number, number, number] {
+function contoursBbox(contours: Contour[]): Bbox {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -98,6 +103,137 @@ export function buildHeartGlyph(side: number): TracedGlyph {
   };
 }
 
+function translate(contours: Contour[], dx: number, dy: number): Contour[] {
+  return mapContours(contours, (x, y) => [x + dx, y + dy]);
+}
+
+/** Rotación de 180° alrededor del centro de la caja (determinante +1: conserva orientación). */
+function rotate180(contours: Contour[]): Contour[] {
+  const [x0, y0, x1, y1] = contoursBbox(contours);
+  return mapContours(contours, (x, y) => [x0 + x1 - x, y0 + y1 - y]);
+}
+
+/** Copia la forma ajustando el margen izquierdo a `side` y el ancho a la tinta. */
+function placed(contours: Contour[], side: number): TracedGlyph {
+  const [x0, , x1] = contoursBbox(contours);
+  return {
+    contours: translate(contours, side - x0, 0),
+    advanceWidth: Math.round(x1 - x0 + 2 * side),
+  };
+}
+
+/** Repite la forma `count` veces una al lado de la otra. */
+function repeated(contours: Contour[], count: number, gap: number, side: number): TracedGlyph {
+  const [x0, , x1] = contoursBbox(contours);
+  const w = x1 - x0;
+  const all: Contour[] = [];
+  for (let i = 0; i < count; i++) {
+    all.push(...translate(contours, side - x0 + i * (w + gap), 0));
+  }
+  return { contours: all, advanceWidth: Math.round(count * w + (count - 1) * gap + 2 * side) };
+}
+
+/** Estira la forma en horizontal hasta `inkWidth` unidades (escala positiva: conserva orientación). */
+function stretched(contours: Contour[], inkWidth: number, side: number): TracedGlyph {
+  const [x0, , x1] = contoursBbox(contours);
+  const k = inkWidth / Math.max(1, x1 - x0);
+  return {
+    contours: mapContours(contours, (x, y) => [(x - x0) * k + side, y]),
+    advanceWidth: Math.round(inkWidth + 2 * side),
+  };
+}
+
+/**
+ * Separa el acento (o los puntos) de una minúscula dibujada:
+ * contornos que quedan enteros por encima del cuerpo de la letra.
+ * Devuelve null si el acento está pegado al cuerpo.
+ */
+export function extractMark(glyph: TracedGlyph): { mark: Contour[]; gap: number } | null {
+  const boxes = glyph.contours.map((c) => ({ c, box: contoursBbox([c]) }));
+  const body = boxes.filter((b) => b.box[1] < X_HEIGHT_UNITS * 0.5);
+  if (body.length === 0) return null;
+  const bodyTop = Math.max(...body.map((b) => b.box[3]));
+  const mark = boxes.filter((b) => b.box[1] > bodyTop - 4).map((b) => b.c);
+  if (mark.length === 0) return null;
+  const markBottom = contoursBbox(mark)[1];
+  return { mark, gap: Math.max(40, markBottom - bodyTop) };
+}
+
+/** Coloca el acento de una minúscula sobre la mayúscula base, centrado. */
+export function composeWithMark(base: TracedGlyph, markSource: TracedGlyph): TracedGlyph | null {
+  const extracted = extractMark(markSource);
+  if (!extracted || base.contours.length === 0) return null;
+  const [bx0, , bx1, by1] = contoursBbox(base.contours);
+  const [mx0, my0, mx1] = contoursBbox(extracted.mark);
+  const dx = (bx0 + bx1) / 2 - (mx0 + mx1) / 2;
+  const dy = by1 + extracted.gap - my0;
+  return {
+    contours: [...base.contours, ...translate(extracted.mark, dx, dy)],
+    advanceWidth: base.advanceWidth,
+  };
+}
+
+/** Mayúsculas que faltan en las plantillas: letra base + minúsculas que llevan el mismo acento. */
+const UPPER_COMPOSITES: ReadonlyArray<[target: string, base: string, markSources: string]> = [
+  ['Î', 'I', 'îâêôû'],
+  ['Ï', 'I', 'ïëüäöÿ'],
+  ['Û', 'U', 'ûâêîô'],
+  ['Ù', 'U', 'ùàè'],
+  ['Ë', 'E', 'ëïüäöÿ'],
+  ['Ÿ', 'Y', 'ÿëïüäö'],
+  ['Ü', 'U', 'üëïäöÿ'],
+];
+
+function synthTypography(glyphs: Record<string, TracedGlyph>, side: number): void {
+  const apostrophe = glyphs["'"];
+  if (apostrophe) {
+    glyphs['’'] ??= placed(apostrophe.contours, side);
+    glyphs['‘'] ??= placed(rotate180(apostrophe.contours), side);
+  }
+
+  const quote = glyphs['"'];
+  if (quote) {
+    glyphs['”'] ??= placed(quote.contours, side);
+    glyphs['“'] ??= placed(rotate180(quote.contours), side);
+  }
+
+  if (!glyphs['„']) {
+    const comma = glyphs[','];
+    if (comma) {
+      glyphs['„'] = repeated(comma.contours, 2, 50, side);
+    } else if (quote) {
+      const [, , , y1] = contoursBbox(quote.contours);
+      glyphs['„'] = placed(translate(quote.contours, 0, 120 - y1), side);
+    }
+  }
+
+  const hyphen = glyphs['-'];
+  if (hyphen) {
+    glyphs['–'] ??= stretched(hyphen.contours, 500, side);
+    glyphs['—'] ??= stretched(hyphen.contours, 900, side);
+  }
+
+  const dot = glyphs['.'];
+  if (dot && !glyphs['…']) {
+    glyphs['…'] = repeated(dot.contours, 3, 70, side);
+  }
+}
+
+function synthAccentedCapitals(glyphs: Record<string, TracedGlyph>): void {
+  for (const [target, base, sources] of UPPER_COMPOSITES) {
+    if (glyphs[target] || !glyphs[base]) continue;
+    for (const src of Array.from(sources)) {
+      const source = glyphs[src];
+      if (!source) continue;
+      const composed = composeWithMark(glyphs[base], source);
+      if (composed) {
+        glyphs[target] = composed;
+        break;
+      }
+    }
+  }
+}
+
 export function applySynthGlyphs(
   glyphs: Record<string, TracedGlyph>,
   side: number,
@@ -157,4 +293,7 @@ export function applySynthGlyphs(
       glyphs['>'] = { contours: gt, advanceWidth: adv };
     }
   }
+
+  synthTypography(glyphs, side);
+  synthAccentedCapitals(glyphs);
 }

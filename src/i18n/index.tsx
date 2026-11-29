@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { de } from './de';
 import { en } from './en';
 import { es } from './es';
@@ -23,17 +30,39 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
 
 const STORAGE_KEY = 'letra-a-fuente-lang';
 
-function readStoredLocale(): Locale {
+function isLocale(value: unknown): value is Locale {
+  return typeof value === 'string' && value in TRANSLATIONS;
+}
+
+/** Idioma del navegador si es uno de los disponibles (solo se usa en la primera visita). */
+export function detectBrowserLocale(languages: readonly string[]): Locale | null {
+  for (const tag of languages) {
+    const primary = tag.toLowerCase().split(/[-_]/)[0];
+    if (isLocale(primary)) return primary;
+  }
+  return null;
+}
+
+export function readStoredLocale(): Locale {
   if (typeof window === 'undefined') return DEFAULT_LOCALE;
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved && saved in TRANSLATIONS) {
-      return saved as Locale;
-    }
+    if (isLocale(saved)) return saved;
   } catch {
-    // noop
+    // sin acceso al almacenamiento: se usa el idioma del navegador o el predeterminado
   }
-  return DEFAULT_LOCALE;
+  const nav = typeof navigator === 'undefined' ? undefined : navigator;
+  // Todos los idiomas preferidos, en orden; `language` queda como respaldo
+  const preferred = [...(nav?.languages ?? []), ...(nav?.language ? [nav.language] : [])];
+  return detectBrowserLocale(preferred) ?? DEFAULT_LOCALE;
+}
+
+function storeLocale(next: Locale): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, next);
+  } catch {
+    // sin acceso al almacenamiento
+  }
 }
 
 interface I18nContextValue {
@@ -49,17 +78,13 @@ const I18nContext = createContext<I18nContextValue>({
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(readStoredLocale);
+  const [locale, setLocale] = useState<Locale>(readStoredLocale);
   const t = TRANSLATIONS[locale];
 
-  const setLocale = (next: Locale) => {
-    setLocaleState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // noop
-    }
-  };
+  // Guarda el idioma elegido (y el detectado en la primera visita, para que no cambie solo)
+  useEffect(() => {
+    storeLocale(locale);
+  }, [locale]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -70,8 +95,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
   }, [locale, t]);
 
+  const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
+
   return (
-    <I18nContext.Provider value={{ locale, setLocale, t }}>
+    <I18nContext.Provider value={value}>
       {children}
     </I18nContext.Provider>
   );
