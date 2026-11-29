@@ -1,5 +1,6 @@
-import { Grid3X3, Home, PenTool, RotateCcw, Sparkles } from 'lucide-react';
-import { ALL_CELLS } from '../core/layout';
+import { Globe, Grid3X3, Home, PenTool, RotateCcw, Sparkles } from 'lucide-react';
+import { getTemplateLayout } from '../core/layout';
+import { LOCALE_OPTIONS, useI18n, type Locale } from '../i18n';
 
 export type AppTab = 'home' | 'capture' | 'grid' | 'studio';
 
@@ -20,7 +21,8 @@ export function Header({
   filledCount,
   onResetProject,
 }: HeaderProps) {
-  const total = ALL_CELLS.length;
+  const { locale, setLocale, t } = useI18n();
+  const total = getTemplateLayout(locale).allCells.length;
   const ready = filledCount >= 20;
 
   return (
@@ -37,52 +39,65 @@ export function Header({
           <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="brand-logo" />
           <div>
             <h1 className="brand-title">Letra a Fuente</h1>
-            <p className="brand-subtitle">Tu letra a mano, lista para usar</p>
+            <p className="brand-subtitle">{t.header.subtitle}</p>
           </div>
         </div>
 
         <div className="header-controls">
-          <label className="font-name-field" title="Nombre de tu fuente">
-            <span>Fuente</span>
+          <label className="font-name-field" title={t.header.fontTitle}>
+            <span>{t.header.fontLabel}</span>
             <input
               type="text"
               value={fontName}
               maxLength={28}
               onChange={(e) => onChangeFontName(e.target.value)}
-              placeholder="MiLetra"
-              aria-label="Nombre de la fuente"
+              placeholder={t.defaults.fontName}
+              aria-label={t.header.fontAria}
             />
           </label>
 
-          <div className="progress-pill" title="Letras completadas">
+          <div className="progress-pill" title={t.header.progressTitle}>
             <span className={`progress-dot ${ready ? 'ready' : ''}`} />
-            <span>
-              {filledCount} / {total} letras
-            </span>
+            <span>{t.header.lettersCount(filledCount, total)}</span>
           </div>
+
+          <label className="lang-picker" title={t.header.languageAria}>
+            <Globe size={15} />
+            <select
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as Locale)}
+              aria-label={t.header.languageAria}
+            >
+              {LOCALE_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.nativeName}
+                </option>
+              ))}
+            </select>
+          </label>
 
           {filledCount > 0 && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={onResetProject}
-              title="Empezar de cero"
+              title={t.header.clearTitle}
             >
               <RotateCcw size={15} />
-              <span className="hide-mobile">Limpiar</span>
+              <span className="hide-mobile">{t.header.clear}</span>
             </button>
           )}
         </div>
       </div>
 
-      <nav className="nav-tabs" aria-label="Pasos principales">
+      <nav className="nav-tabs" aria-label={t.header.navAria}>
         <button
           type="button"
           className={`nav-tab ${activeTab === 'home' ? 'active' : ''}`}
           onClick={() => onSelectTab('home')}
         >
           <Home size={16} />
-          Inicio
+          {t.header.tabs.home}
         </button>
         <button
           type="button"
@@ -90,7 +105,7 @@ export function Header({
           onClick={() => onSelectTab('capture')}
         >
           <PenTool size={16} />
-          Capturar o Dibujar
+          {t.header.tabs.capture}
         </button>
         <button
           type="button"
@@ -98,7 +113,7 @@ export function Header({
           onClick={() => onSelectTab('grid')}
         >
           <Grid3X3 size={16} />
-          Grilla ({filledCount})
+          {t.header.tabs.grid(filledCount)}
         </button>
         <button
           type="button"
@@ -106,7 +121,7 @@ export function Header({
           onClick={() => onSelectTab('studio')}
         >
           <Sparkles size={16} />
-          Probar y Descargar
+          {t.header.tabs.studio}
         </button>
       </nav>
     </header>

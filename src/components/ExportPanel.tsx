@@ -5,6 +5,7 @@ import {
   sanitizeFontName,
   type FontBuildResult,
 } from '../core/fontBuilder';
+import { useI18n } from '../i18n';
 
 interface ExportPanelProps {
   fontName: string;
@@ -24,6 +25,7 @@ function triggerDownload(data: BlobPart, filename: string, mime: string) {
 }
 
 export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const cleanName = sanitizeFontName(fontName);
   const slug = cleanName.toLowerCase();
@@ -52,15 +54,15 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
     <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <span className="badge badge-ok" style={{ marginBottom: 8 }}>
-          <Sparkles size={13} /> Lista para usar
+          <Sparkles size={13} /> {t.exportPanel.badge}
         </span>
         <h3 style={{ margin: '4px 0 6px', fontFamily: 'var(--font-display)', color: 'var(--ink)' }}>
-          Descargar {cleanName}
+          {t.exportPanel.title(cleanName)}
         </h3>
         <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
           {fontResult
-            ? `${fontResult.glyphCount} letras listas para instalar en tu compu o usar en tus diseños.`
-            : 'Cargá al menos una letra para habilitar la descarga.'}
+            ? t.exportPanel.summaryReady(fontResult.glyphCount)
+            : t.exportPanel.summaryEmpty}
         </p>
       </div>
 
@@ -73,25 +75,24 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
         }
       >
         <Download size={18} />
-        Descargar mi fuente
+        {t.exportPanel.downloadMain}
       </button>
 
       <div style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', lineHeight: 1.55 }}>
         <strong style={{ color: 'var(--ink)', display: 'block', marginBottom: 4 }}>
-          Cómo usarla en tu compu:
+          {t.exportPanel.howToTitle}
         </strong>
         <ul style={{ paddingLeft: 18, margin: 0 }}>
           <li>
-            <strong>Windows:</strong> doble clic en el archivo descargado y apretá <em>Instalar</em>.
+            <strong>{t.exportPanel.windowsLabel}</strong> {t.exportPanel.windowsBody}
           </li>
           <li>
-            <strong>Mac:</strong> doble clic en el archivo descargado y apretá{' '}
-            <em>Instalar tipo de letra</em>.
+            <strong>{t.exportPanel.macLabel}</strong> {t.exportPanel.macBody}
           </li>
           <li>
-            <strong>Word, Canva, Photoshop y más:</strong> una vez instalada, buscala como{' '}
-            <strong>{cleanName}</strong>. Las letras repetidas se alternan solas para verse
-            naturales.
+            <strong>{t.exportPanel.appsLabel}</strong> {t.exportPanel.appsBodyBefore}
+            <strong>{cleanName}</strong>
+            {t.exportPanel.appsBodyAfter}
           </li>
         </ul>
       </div>
@@ -105,7 +106,7 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
         }}
       >
         <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--ink)' }}>
-          ¿La querés usar en una página web?
+          {t.exportPanel.webSummary}
         </summary>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
@@ -120,7 +121,7 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
             }}
           >
             <FileArchive size={16} />
-            Descargar paquete completo (.zip)
+            {t.exportPanel.downloadZip}
           </button>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -132,7 +133,7 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
                 fontResult && triggerDownload(fontResult.otfA, `${slug}-a.otf`, 'font/otf')
               }
             >
-              <Download size={14} /> Versión A
+              <Download size={14} /> {t.exportPanel.versionA}
             </button>
             <button
               type="button"
@@ -142,15 +143,17 @@ export function ExportPanel({ fontName, fontResult }: ExportPanelProps) {
                 fontResult && triggerDownload(fontResult.otfB, `${slug}-b.otf`, 'font/otf')
               }
             >
-              <Download size={14} /> Versión B
+              <Download size={14} /> {t.exportPanel.versionB}
             </button>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-            <strong style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>Código CSS de ejemplo</strong>
+            <strong style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
+              {t.exportPanel.cssLabel}
+            </strong>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopy}>
               {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? 'Copiado' : 'Copiar'}
+              {copied ? t.exportPanel.copied : t.exportPanel.copy}
             </button>
           </div>
           <pre className="code-snippet">{cssSnippet}</pre>

@@ -366,7 +366,7 @@ export function evenFit(
   if (!isLowercaseChar(ch)) {
     return { scale: 1.0, bot: 0.0, dest: 0.0 };
   }
-  const marked = 'ijñáéíóúü'.includes(ch);
+  const marked = 'ijñáàâãäçéèêëíîïóòôõöúùûü'.includes(ch);
   const { heightMm, botMm } = bodyMetrics(bm, marked);
   const mult = isAscenderChar(ch) ? 1.3 : isDescenderChar(ch) ? 1.45 : 1.0;
   const target = X_MM * mult;

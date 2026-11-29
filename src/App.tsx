@@ -9,7 +9,7 @@ import { PhotoCapture } from './components/PhotoCapture';
 import { PreviewStudio } from './components/PreviewStudio';
 import { buildDemoSample } from './core/demoSample';
 import { buildFonts, type FontBuildResult } from './core/fontBuilder';
-import { ALL_CELLS } from './core/layout';
+import { getTemplateLayout, migrateLegacyMap } from './core/layout';
 import type { GlyphBitmap } from './core/sheetScanner';
 import {
   DEFAULT_FONT_SETTINGS,
@@ -19,11 +19,20 @@ import {
   type FontSettings,
 } from './core/storage';
 import { rasterizeStrokesToBitmap, type DrawnStroke } from './core/strokeRaster';
+import { TRANSLATIONS, useI18n } from './i18n';
+
+const DEFAULT_FONT_NAMES = new Set(
+  Object.values(TRANSLATIONS).map((tr) => tr.defaults.fontName),
+);
+const DEMO_FONT_NAMES = new Set(
+  Object.values(TRANSLATIONS).map((tr) => tr.defaults.demoFontName),
+);
 
 export function App() {
+  const { locale, t } = useI18n();
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [captureMode, setCaptureMode] = useState<'draw' | 'photo'>('draw');
-  const [fontName, setFontName] = useState('MiLetra');
+  const [fontName, setFontName] = useState(t.defaults.fontName);
   const [settings, setSettings] = useState<FontSettings>(DEFAULT_FONT_SETTINGS);
   const [cells, setCells] = useState<Record<string, GlyphBitmap>>({});
   const [strokesByCell, setStrokesByCell] = useState<Record<string, DrawnStroke[]>>({});
@@ -36,8 +45,9 @@ export function App() {
   useEffect(() => {
     loadProjectFromDb().then((saved) => {
       if (saved) {
-        const healedCells: Record<string, GlyphBitmap> = { ...saved.cells };
-        for (const [id, st] of Object.entries(saved.strokes)) {
+        const healedCells = migrateLegacyMap(saved.cells);
+        const migratedStrokes = migrateLegacyMap(saved.strokes);
+        for (const [id, st] of Object.entries(migratedStrokes)) {
           if (st && st.length > 0) {
             const bm = rasterizeStrokesToBitmap(st);
             if (bm) healedCells[id] = bm;
@@ -46,15 +56,23 @@ export function App() {
         setFontName(saved.fontName);
         setSettings(saved.settings);
         setCells(healedCells);
-        setStrokesByCell(saved.strokes);
+        setStrokesByCell(migratedStrokes);
       }
       setHydrated(true);
     });
   }, []);
 
   useEffect(() => {
+    setFontName((prev) => {
+      if (DEFAULT_FONT_NAMES.has(prev)) return t.defaults.fontName;
+      if (DEMO_FONT_NAMES.has(prev)) return t.defaults.demoFontName;
+      return prev;
+    });
+  }, [t.defaults.fontName, t.defaults.demoFontName]);
+
+  useEffect(() => {
     if (!hydrated) return;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       saveProjectToDb({
         fontName,
         settings,
@@ -62,15 +80,14 @@ export function App() {
         strokes: strokesByCell,
       });
     }, 350);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [hydrated, fontName, settings, cells, strokesByCell]);
 
   const filledCount = useMemo(
-    () => ALL_CELLS.filter((c) => Boolean(cells[c.id])).length,
-    [cells],
+    () => getTemplateLayout(locale).allCells.filter((c) => Boolean(cells[c.id])).length,
+    [cells, locale],
   );
 
-  // Recompilar tipografía con debounce cuando estamos en el estudio (o cuando cambian los glifos/ajustes)
   useEffect(() => {
     if (filledCount === 0) {
       setFontResult(null);
@@ -91,11 +108,11 @@ export function App() {
         setFontResult(res);
         setBuildError(null);
       } catch (err) {
-        setBuildError(err instanceof Error ? err.message : 'No se pudo crear la fuente');
+        setBuildError(err instanceof Error ? err.message : t.errors.buildFont);
       }
     }, 180);
     return () => clearTimeout(timer);
-  }, [cells, fontName, settings, filledCount]);
+  }, [cells, fontName, settings, filledCount, t.errors.buildFont]);
 
   const handleSaveDrawnCell = useCallback(
     (cellId: string, bitmap: GlyphBitmap | null, strokes: DrawnStroke[]) => {
@@ -130,16 +147,16 @@ export function App() {
 
   const handleApplyScannedPage = useCallback(
     (pageId: 0 | 1, pageCells: Record<string, GlyphBitmap>) => {
-      const prefix = `${pageId}:`;
+      const pageCellIds = new Set(
+        getTemplateLayout(locale).allCells.filter((c) => c.page === pageId).map((c) => c.id),
+      );
       setCells((prev) => {
         const next: Record<string, GlyphBitmap> = {};
-        // Mantener celdas de la otra hoja y las dibujadas manualmente en esta hoja
         for (const [id, bm] of Object.entries(prev)) {
-          if (!id.startsWith(prefix) || bm.source === 'drawn') {
+          if (!pageCellIds.has(id) || bm.source === 'drawn') {
             next[id] = bm;
           }
         }
-        // Cargar lo escaneado sin pisar celdas retocadas a mano
         for (const [id, bm] of Object.entries(pageCells)) {
           if (!next[id]) {
             next[id] = bm;
@@ -148,34 +165,39 @@ export function App() {
         return next;
       });
     },
-    [],
+    [locale],
   );
 
-  const handleClearScannedPage = useCallback((pageId: 0 | 1) => {
-    const prefix = `${pageId}:`;
-    setCells((prev) => {
-      const next: Record<string, GlyphBitmap> = {};
-      for (const [id, bm] of Object.entries(prev)) {
-        if (!id.startsWith(prefix) || bm.source === 'drawn') {
-          next[id] = bm;
+  const handleClearScannedPage = useCallback(
+    (pageId: 0 | 1) => {
+      const pageCellIds = new Set(
+        getTemplateLayout(locale).allCells.filter((c) => c.page === pageId).map((c) => c.id),
+      );
+      setCells((prev) => {
+        const next: Record<string, GlyphBitmap> = {};
+        for (const [id, bm] of Object.entries(prev)) {
+          if (!pageCellIds.has(id) || bm.source === 'drawn') {
+            next[id] = bm;
+          }
         }
-      }
-      return next;
-    });
-  }, []);
+        return next;
+      });
+    },
+    [locale],
+  );
 
   const handleLoadDemo = () => {
-    const demo = buildDemoSample();
+    const demo = buildDemoSample(locale);
     setCells(demo.cells);
     setStrokesByCell(demo.strokes);
-    setFontName('LetraMuestra');
+    setFontName(t.defaults.demoFontName);
     setActiveTab('studio');
   };
 
   const handleResetProject = async () => {
     setCells({});
     setStrokesByCell({});
-    setFontName('MiLetra');
+    setFontName(t.defaults.fontName);
     setSettings(DEFAULT_FONT_SETTINGS);
     setFontResult(null);
     await clearProjectDb();
@@ -213,20 +235,20 @@ export function App() {
         {activeTab === 'capture' && (
           <div className="capture-workspace">
             <div className="capture-subtabs">
-              <div className="segmented" role="tablist" aria-label="Modo de entrada">
+              <div className="segmented" role="tablist" aria-label={t.capture.modeAria}>
                 <button
                   type="button"
                   className={captureMode === 'draw' ? 'active' : ''}
                   onClick={() => setCaptureMode('draw')}
                 >
-                  <PenTool size={16} /> Dibujar en pantalla
+                  <PenTool size={16} /> {t.capture.drawTab}
                 </button>
                 <button
                   type="button"
                   className={captureMode === 'photo' ? 'active' : ''}
                   onClick={() => setCaptureMode('photo')}
                 >
-                  <Camera size={16} /> Subir fotos de plantilla
+                  <Camera size={16} /> {t.capture.photoTab}
                 </button>
               </div>
 
@@ -236,7 +258,7 @@ export function App() {
                   className="btn btn-primary btn-sm"
                   onClick={() => setActiveTab('studio')}
                 >
-                  <Sparkles size={15} /> Probar y descargar ({filledCount})
+                  <Sparkles size={15} /> {t.capture.goStudio(filledCount)}
                 </button>
               )}
             </div>
@@ -287,7 +309,7 @@ export function App() {
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Editor de letra"
+          aria-label={t.draw.modalAria}
           onClick={() => setEditingCellId(null)}
         >
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>

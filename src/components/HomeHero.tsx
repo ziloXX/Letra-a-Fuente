@@ -1,4 +1,5 @@
 import { Camera, Download, PenTool, ShieldCheck, Sparkles, Wand2 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface HomeHeroProps {
   filledCount: number;
@@ -15,36 +16,34 @@ export function HomeHero({
   onLoadDemo,
   onOpenStudio,
 }: HomeHeroProps) {
-  const plantillaUrl = `${import.meta.env.BASE_URL}plantilla.pdf`;
+  const { locale, t } = useI18n();
+  const plantillaUrl = `${import.meta.env.BASE_URL}templates/template-${locale}.pdf`;
 
   return (
     <div className="hero-wrapper">
       <section className="hero-banner">
         <span className="hero-eyebrow">
-          <Sparkles size={14} /> Tu letra real, natural y sin repeticiones
+          <Sparkles size={14} /> {t.home.eyebrow}
         </span>
-        <h2 className="hero-title">Convertí tu letra a mano en una fuente para usar donde quieras.</h2>
-        <p className="hero-lead">
-          Imprimí la plantilla y sacale dos fotos con el celular, o dibujá cada letra directo con el
-          dedo, lápiz táctil o mouse. Gratis, rápido y sin crear cuenta.
-        </p>
+        <h2 className="hero-title">{t.home.title}</h2>
+        <p className="hero-lead">{t.home.lead}</p>
 
         <div className="hero-actions">
           {filledCount > 0 ? (
             <button type="button" className="btn btn-primary" onClick={onOpenStudio}>
               <Sparkles size={18} />
-              Ir a probar tu fuente ({filledCount} letras)
+              {t.home.openStudio(filledCount)}
             </button>
           ) : (
             <button type="button" className="btn btn-accent" onClick={onStartDraw}>
               <PenTool size={18} />
-              Dibujar sin impresora
+              {t.home.drawNoPrinter}
             </button>
           )}
 
           <button type="button" className="btn btn-secondary" onClick={onLoadDemo}>
             <Wand2 size={18} />
-            Probar con letra de muestra
+            {t.home.trySample}
           </button>
         </div>
       </section>
@@ -55,20 +54,17 @@ export function HomeHero({
             <div className="mode-icon">
               <Camera size={24} />
             </div>
-            <h2>Tengo impresora (2 fotos)</h2>
-            <p>
-              Descargá la hoja para imprimir, completala con birome o fibra oscura y sacale una foto
-              de frente a cada página. Nosotros enderezamos la foto y recortamos cada letra.
-            </p>
+            <h2>{t.home.printerCard.title}</h2>
+            <p>{t.home.printerCard.body}</p>
           </div>
           <div className="mode-footer">
             <button type="button" className="btn btn-primary" onClick={onStartPhotos}>
               <Camera size={17} />
-              Subir o sacar fotos
+              {t.home.printerCard.uploadBtn}
             </button>
-            <a className="btn btn-secondary" href={plantillaUrl} download="plantilla.pdf">
+            <a className="btn btn-secondary" href={plantillaUrl} download={t.defaults.templateFileName}>
               <Download size={17} />
-              Bajar plantilla
+              {t.home.printerCard.downloadBtn}
             </a>
           </div>
         </article>
@@ -78,16 +74,13 @@ export function HomeHero({
             <div className="mode-icon" style={{ background: '#faeae5', color: '#c84b31' }}>
               <PenTool size={24} />
             </div>
-            <h2>Sin impresora (dedo o lápiz)</h2>
-            <p>
-              Dibujá letra por letra directo en pantalla, con guías de renglón y trazo suave. Apenas
-              terminás las minúsculas ya podés probar frases completas.
-            </p>
+            <h2>{t.home.drawCard.title}</h2>
+            <p>{t.home.drawCard.body}</p>
           </div>
           <div className="mode-footer">
             <button type="button" className="btn btn-accent" onClick={onStartDraw}>
               <PenTool size={17} />
-              Empezar a dibujar
+              {t.home.drawCard.startBtn}
             </button>
           </div>
         </article>
@@ -97,25 +90,32 @@ export function HomeHero({
         <div className="feature-pill">
           <Sparkles size={18} color="#c84b31" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>No se ve repetida</strong>
-            Cada minúscula tiene dos versiones distintas, así en palabras como <em>lluvia</em>,{' '}
-            <em>perro</em> o <em>acceso</em> tu letra se ve natural de verdad.
+            <strong>{t.home.features.noRepeatTitle}</strong>
+            {t.home.features.noRepeatBefore}
+            <em>{t.home.features.noRepeatWords[0]}</em>
+            {t.home.features.noRepeatMiddle1}
+            <em>{t.home.features.noRepeatWords[1]}</em>
+            {t.home.features.noRepeatMiddle2}
+            <em>{t.home.features.noRepeatWords[2]}</em>
+            {t.home.features.noRepeatAfter}
           </div>
         </div>
         <div className="feature-pill">
           <PenTool size={18} color="#1b2a5b" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>Corregí cualquier letra</strong>
-            ¿Una <code>g</code> o una <code>ñ</code> salió rara en la foto? Tocala en la grilla y
-            volvé a dibujarla en segundos.
+            <strong>{t.home.features.fixAnyTitle}</strong>
+            {t.home.features.fixAnyBefore}
+            <code>{t.home.features.fixAnyChars[0]}</code>
+            {t.home.features.fixAnyMiddle}
+            <code>{t.home.features.fixAnyChars[1]}</code>
+            {t.home.features.fixAnyAfter}
           </div>
         </div>
         <div className="feature-pill">
           <ShieldCheck size={18} color="#1f7a4d" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>Privado y se guarda solo</strong>
-            Tus fotos y tu letra quedan solo en tu dispositivo, y tu avance se guarda
-            automáticamente para seguir después.
+            <strong>{t.home.features.privateTitle}</strong>
+            {t.home.features.privateBody}
           </div>
         </div>
       </section>

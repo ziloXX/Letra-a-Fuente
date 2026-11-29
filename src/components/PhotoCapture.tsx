@@ -11,9 +11,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Point } from '../core/imageOps';
-import { ALL_CELLS } from '../core/layout';
+import { getTemplateLayout } from '../core/layout';
 import { decodePhotoFile } from '../core/photoLoader';
 import type { GlyphBitmap } from '../core/sheetScanner';
+import { useI18n } from '../i18n';
 import type {
   ScannerWorkerRequest,
   ScannerWorkerResponse,
@@ -74,6 +75,7 @@ function CornerAdjustModal({
   onCancel: () => void;
   onConfirm: (corners: [Point, Point, Point, Point]) => void;
 }) {
+  const { t } = useI18n();
   const defaultQuad: [Point, Point, Point, Point] = slot.corners ?? [
     [slot.origWidth * 0.1, slot.origHeight * 0.08],
     [slot.origWidth * 0.9, slot.origHeight * 0.08],
@@ -108,22 +110,27 @@ function CornerAdjustModal({
   const rHandle = Math.max(14, Math.round(Math.min(slot.origWidth, slot.origHeight) * 0.022));
 
   return (
-    <div className="corner-editor-backdrop" role="dialog" aria-modal="true" aria-label="Ajustar esquinas">
+    <div
+      className="corner-editor-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.photo.cornerModal.aria}
+    >
       <div className="corner-editor-modal">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', color: 'var(--ink)' }}>
-              Ubicá los 4 cuadrados negros de las esquinas
+              {t.photo.cornerModal.title}
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
-              Arrastrá cada punto al centro de los 4 marcadores cuadrados de la hoja.
+              {t.photo.cornerModal.subtitle}
             </p>
           </div>
         </div>
 
         <div className="corner-stage">
           <div className="corner-stage-inner">
-            <img src={slot.previewUrl} alt="Foto para ajustar esquinas" />
+            <img src={slot.previewUrl} alt={t.photo.cornerModal.imgAlt} />
             <svg
               ref={svgRef}
               className="corner-svg"
@@ -168,10 +175,10 @@ function CornerAdjustModal({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
-            Cancelar
+            {t.photo.cornerModal.cancel}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => onConfirm(pts)}>
-            Enderezar y recortar letras
+            {t.photo.cornerModal.confirm}
           </button>
         </div>
       </div>
@@ -197,6 +204,7 @@ export function PhotoCapture({
   onApplyScannedPage,
   onClearScannedPage,
 }: PhotoCaptureProps) {
+  const { locale, t } = useI18n();
   const [slots, setSlots] = useState<Record<'A' | 'B', PhotoSlotState>>({
     A: EMPTY_SLOT('A'),
     B: EMPTY_SLOT('B'),
@@ -206,10 +214,14 @@ export function PhotoCapture({
   const reqIdRef = useRef(1);
   const thresholdRef = useRef(inkThreshold);
   thresholdRef.current = inkThreshold;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
 
   const emptyCharsFromIds = useCallback((ids: string[]) => {
     const set = new Set(ids);
-    return ALL_CELLS.filter((c) => set.has(c.id)).map((c) => c.label);
+    return getTemplateLayout(localeRef.current).allCells
+      .filter((c) => set.has(c.id))
+      .map((c) => c.label);
   }, []);
 
   useEffect(() => {
@@ -291,8 +303,14 @@ export function PhotoCapture({
     };
   }, [emptyCharsFromIds, onApplyScannedPage]);
 
-  const postToWorker = (msg: ScannerWorkerRequest) => {
-    workerRef.current?.postMessage(msg);
+  type WorkerPayload = ScannerWorkerRequest extends infer U
+    ? U extends unknown
+      ? Omit<U, 'locale'>
+      : never
+    : never;
+
+  const postToWorker = (msg: WorkerPayload) => {
+    workerRef.current?.postMessage({ ...msg, locale: localeRef.current } as ScannerWorkerRequest);
   };
 
   const handleFileSelected = async (slotId: 'A' | 'B', file: File) => {
@@ -325,16 +343,13 @@ export function PhotoCapture({
         height: decoded.height,
         threshold: thresholdRef.current,
       });
-    } catch (err) {
+    } catch {
       setSlots((prev) => ({
         ...prev,
         [slotId]: {
           ...prev[slotId],
           status: 'error',
-          errorMsg:
-            err instanceof Error
-              ? err.message
-              : 'No se pudo abrir la foto. Probá con otra imagen.',
+          errorMsg: t.photo.openError,
         },
       }));
     }
@@ -396,18 +411,21 @@ export function PhotoCapture({
     slots.A.pageId === slots.B.pageId;
 
   const hasAnyLoaded = slots.A.status === 'ok' || slots.B.status === 'ok';
-  const plantillaUrl = `${import.meta.env.BASE_URL}plantilla.pdf`;
+  const plantillaUrl = `${import.meta.env.BASE_URL}templates/template-${locale}.pdf`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="alert-banner info" style={{ justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div
+        className="alert-banner info"
+        style={{ justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}
+      >
         <div>
-          <strong>¿Cómo sacar las fotos?</strong> Imprimí la plantilla en tamaño real (100 %),
-          escribí con birome o fibra oscura y sacá una foto por hoja con luz pareja y los{' '}
-          <strong>4 cuadrados negros a la vista</strong>.
+          <strong>{t.photo.howToTitle}</strong> {t.photo.howToBefore}
+          <strong>{t.photo.howToStrong}</strong>
+          {t.photo.howToAfter}
         </div>
-        <a className="btn btn-secondary btn-sm" href={plantillaUrl} download="plantilla.pdf">
-          <Download size={15} /> Descargar plantilla
+        <a className="btn btn-secondary btn-sm" href={plantillaUrl} download={t.defaults.templateFileName}>
+          <Download size={15} /> {t.photo.downloadTemplate}
         </a>
       </div>
 
@@ -415,9 +433,8 @@ export function PhotoCapture({
         <div className="alert-banner warning">
           <AlertTriangle size={20} style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>Ambas fotos se detectaron como Hoja {(slots.A.pageId ?? 0) + 1}.</strong> Si
-            subiste las dos hojas distintas y la marquita superior no se leyó bien, podés cambiar
-            manualmente cuál es cuál con el botón <em>Cambiar a Hoja</em> en una de las tarjetas.
+            <strong>{t.photo.duplicateTitle((slots.A.pageId ?? 0) + 1)}</strong>{' '}
+            {t.photo.duplicateBody}
           </div>
         </div>
       )}
@@ -426,7 +443,7 @@ export function PhotoCapture({
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="control-label">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <SlidersHorizontal size={16} /> Sensibilidad de tinta
+              <SlidersHorizontal size={16} /> {t.photo.sensitivity}
             </span>
             <span className="val">{Math.round(((inkThreshold - 0.38) / 0.4) * 100)} %</span>
           </div>
@@ -438,9 +455,16 @@ export function PhotoCapture({
             value={inkThreshold}
             onChange={(e) => handleThresholdSlide(parseFloat(e.target.value))}
           />
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-            <span>Más estricto (evita manchas/sombras)</span>
-            <span>Más sensible (rescata birome clarita)</span>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: '0.78rem',
+              color: 'var(--ink-muted)',
+            }}
+          >
+            <span>{t.photo.strictHint}</span>
+            <span>{t.photo.sensitiveHint}</span>
           </div>
         </div>
       )}
@@ -452,31 +476,32 @@ export function PhotoCapture({
             <div key={slotId} className={`photo-slot-card ${s.status === 'ok' ? 'loaded' : ''}`}>
               <div className="slot-header">
                 <strong style={{ fontFamily: 'var(--font-display)', fontSize: '1.1rem', color: 'var(--ink)' }}>
-                  Foto {idx + 1}
+                  {t.photo.photoSlot(idx + 1)}
                 </strong>
                 {s.status === 'ok' && s.pageId !== undefined && (
                   <span className="badge badge-ok">
-                    <CheckCircle2 size={14} /> Hoja {s.pageId + 1} de 2 · {s.extractedCount} letras
+                    <CheckCircle2 size={14} /> {t.photo.sheetBadge(s.pageId + 1, s.extractedCount)}
                   </span>
                 )}
-                {s.status === 'scanning' && <span className="badge badge-neutral">Procesando…</span>}
-                {s.status === 'needs_corners' && (
-                  <span className="badge badge-warn">Requiere marcar esquinas</span>
+                {s.status === 'scanning' && (
+                  <span className="badge badge-neutral">{t.photo.processing}</span>
                 )}
-                {s.status === 'error' && <span className="badge badge-warn">Error</span>}
+                {s.status === 'needs_corners' && (
+                  <span className="badge badge-warn">{t.photo.needsCorners}</span>
+                )}
+                {s.status === 'error' && <span className="badge badge-warn">{t.photo.error}</span>}
               </div>
 
               {s.status === 'idle' && (
                 <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
-                  El orden no importa: reconocemos automáticamente si es la Hoja 1 (minúsculas) o
-                  la Hoja 2 (mayúsculas, números y signos). Podés usar cualquier foto de tu celular.
+                  {t.photo.idleBody}
                 </p>
               )}
 
               {s.status === 'error' && (
                 <div className="alert-banner warning">
                   <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-                  <span>{s.errorMsg}</span>
+                  <span>{s.errorMsg || t.photo.openError}</span>
                 </div>
               )}
 
@@ -492,16 +517,17 @@ export function PhotoCapture({
 
               {s.status === 'ok' && s.emptyChars.length > 0 && (
                 <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-                  <strong>Letras vacías ({s.emptyChars.length}):</strong>{' '}
+                  <strong>{t.photo.emptyLetters(s.emptyChars.length)}</strong>{' '}
                   {s.emptyChars.slice(0, 12).join(' ')}
-                  {s.emptyChars.length > 12 ? '…' : ''} — podés dibujarlas en la Grilla o subir la
-                  sensibilidad de tinta.
+                  {s.emptyChars.length > 12 ? '…' : ''}
+                  {t.photo.emptyLettersHint}
                 </p>
               )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
-                  <Upload size={15} /> {s.status === 'idle' ? 'Elegir foto' : 'Cambiar foto'}
+                  <Upload size={15} />{' '}
+                  {s.status === 'idle' ? t.photo.choosePhoto : t.photo.changePhoto}
                   <input
                     type="file"
                     accept="image/*,.heic,.heif"
@@ -515,7 +541,7 @@ export function PhotoCapture({
                 </label>
 
                 <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                  <Camera size={15} /> Cámara
+                  <Camera size={15} /> {t.photo.camera}
                   <input
                     type="file"
                     accept="image/*"
@@ -535,7 +561,7 @@ export function PhotoCapture({
                     className="btn btn-secondary btn-sm"
                     onClick={() => setEditingCornerSlot(slotId)}
                   >
-                    <Move size={15} /> Esquinas
+                    <Move size={15} /> {t.photo.corners}
                   </button>
                 )}
 
@@ -545,22 +571,22 @@ export function PhotoCapture({
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleRotateSlot(slotId)}
-                      title="Rotar 90 grados si quedó de lado o al revés"
+                      title={t.photo.rotateTitle}
                     >
-                      <RotateCw size={15} /> Rotar
+                      <RotateCw size={15} /> {t.photo.rotate}
                     </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleOverridePage(slotId, s.pageId === 0 ? 1 : 0)}
                     >
-                      Cambiar a Hoja {s.pageId === 0 ? 2 : 1}
+                      {t.photo.switchSheet(s.pageId === 0 ? 2 : 1)}
                     </button>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={() => handleRemoveSlot(slotId)}
-                      title="Quitar foto"
+                      title={t.photo.removePhotoTitle}
                     >
                       <Trash2 size={15} />
                     </button>

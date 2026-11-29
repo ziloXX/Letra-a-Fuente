@@ -11,13 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALL_CELLS,
-  CELLS_BY_BLOCK,
   CELL_BM_H,
   CELL_BM_W,
-  CELL_BY_ID,
   GLYPH_BLOCKS,
   GUIDES_RATIO,
+  getTemplateLayout,
   type GlyphBlockId,
 } from '../core/layout';
 import type { GlyphBitmap } from '../core/sheetScanner';
@@ -28,6 +26,7 @@ import {
   type DrawnStroke,
   type StrokePoint,
 } from '../core/strokeRaster';
+import { useI18n } from '../i18n';
 
 interface DrawingStudioProps {
   cells: Record<string, GlyphBitmap>;
@@ -39,9 +38,9 @@ interface DrawingStudioProps {
 }
 
 const PEN_PRESETS = [
-  { id: 'thin', label: 'Fino', size: 6 },
-  { id: 'medium', label: 'Medio', size: 10 },
-  { id: 'bold', label: 'Grueso', size: 15 },
+  { id: 'thin', size: 6 },
+  { id: 'medium', size: 10 },
+  { id: 'bold', size: 15 },
 ] as const;
 
 export function DrawingStudio({
@@ -52,7 +51,9 @@ export function DrawingStudio({
   isModal = false,
   onCloseModal,
 }: DrawingStudioProps) {
-  const initialSpec = (initialCellId && CELL_BY_ID[initialCellId]) || ALL_CELLS[0];
+  const { locale, t } = useI18n();
+  const layout = getTemplateLayout(locale);
+  const initialSpec = (initialCellId && layout.cellById[initialCellId]) || layout.allCells[0];
   const [blockId, setBlockId] = useState<GlyphBlockId>(initialSpec.block);
   const [activeCellId, setActiveCellId] = useState<string>(initialSpec.id);
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
@@ -64,18 +65,17 @@ export function DrawingStudio({
   const activePointerId = useRef<number | null>(null);
 
   useEffect(() => {
-    if (initialCellId && CELL_BY_ID[initialCellId]) {
+    if (initialCellId && layout.cellById[initialCellId]) {
       setActiveCellId(initialCellId);
-      setBlockId(CELL_BY_ID[initialCellId].block);
+      setBlockId(layout.cellById[initialCellId].block);
     }
-  }, [initialCellId]);
+  }, [initialCellId, layout]);
 
-  const blockCells = CELLS_BY_BLOCK[blockId];
-  const activeCell = CELL_BY_ID[activeCellId] ?? blockCells[0];
+  const blockCells = layout.cellsByBlock[blockId];
+  const activeCell = layout.cellById[activeCellId] ?? blockCells[0];
   const currentStrokes = strokesByCell[activeCell.id] ?? [];
   const existingBitmap = cells[activeCell.id];
 
-  // Si la celda vino de una foto y no tiene trazos vectoriales previos, mostramos su bitmap como fondo editable
   const photoBackdropUrl = useMemo(() => {
     if (!existingBitmap || currentStrokes.length > 0 || existingBitmap.source !== 'photo') {
       return null;
@@ -102,7 +102,7 @@ export function DrawingStudio({
 
   const selectBlock = (nextBlock: GlyphBlockId) => {
     setBlockId(nextBlock);
-    const list = CELLS_BY_BLOCK[nextBlock];
+    const list = layout.cellsByBlock[nextBlock];
     const firstEmpty = list.find((c) => !cells[c.id]) ?? list[0];
     setActiveCellId(firstEmpty.id);
     setLiveStroke(null);
@@ -193,10 +193,16 @@ export function DrawingStudio({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     if (!liveStroke) return;
-    // Un punto aislado (p. ej. el punto de la i/j o un punto final) necesita un mínimo desplazamiento para rasterizarse bien
     const pts =
       liveStroke.points.length === 1
-        ? [liveStroke.points[0], [liveStroke.points[0][0] + 0.002, liveStroke.points[0][1] + 0.002, liveStroke.points[0][2]] as StrokePoint]
+        ? [
+            liveStroke.points[0],
+            [
+              liveStroke.points[0][0] + 0.002,
+              liveStroke.points[0][1] + 0.002,
+              liveStroke.points[0][2],
+            ] as StrokePoint,
+          ]
         : liveStroke.points;
     const completed = { ...liveStroke, points: pts };
     setLiveStroke(null);
@@ -248,24 +254,24 @@ export function DrawingStudio({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', color: 'var(--ink)' }}>
-              Editar letra: {activeCell.label}
+              {t.draw.modalTitle(activeCell.label)}
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
-              Dibujá encima con dedo, lápiz o mouse. Se guarda automáticamente.
+              {t.draw.modalSubtitle}
             </p>
           </div>
           {onCloseModal && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={onCloseModal}>
-              <X size={16} /> Cerrar
+              <X size={16} /> {t.draw.close}
             </button>
           )}
         </div>
       )}
 
       {!isModal && (
-        <div className="block-pills" role="tablist" aria-label="Bloques de caracteres">
+        <div className="block-pills" role="tablist" aria-label={t.draw.blocksAria}>
           {GLYPH_BLOCKS.map((b) => {
-            const list = CELLS_BY_BLOCK[b.id];
+            const list = layout.cellsByBlock[b.id];
             const done = list.filter((c) => Boolean(cells[c.id])).length;
             return (
               <button
@@ -276,10 +282,8 @@ export function DrawingStudio({
                 className={`block-pill ${blockId === b.id ? 'active' : ''}`}
                 onClick={() => selectBlock(b.id)}
               >
-                <strong>{b.title}</strong>
-                <span>
-                  {done} / {list.length} listas
-                </span>
+                <strong>{t.blocks[b.id].title}</strong>
+                <span>{t.draw.blockReady(done, list.length)}</span>
               </button>
             );
           })}
@@ -287,7 +291,7 @@ export function DrawingStudio({
       )}
 
       {!isModal && (
-        <div className="char-strip" aria-label="Caracteres del bloque">
+        <div className="char-strip" aria-label={t.draw.charsAria}>
           {blockCells.map((c) => {
             const hasGlyph = Boolean(cells[c.id]);
             return (
@@ -326,13 +330,11 @@ export function DrawingStudio({
 
           <div className="pad-char-badge">{activeCell.label}</div>
 
-          {/* Capa inferior fija: líneas guía y letra de referencia */}
           <svg
             className="pad-svg"
             viewBox={`0 0 ${CELL_BM_W} ${CELL_BM_H}`}
             style={{ pointerEvents: 'none' }}
           >
-            {/* Guías de la plantilla */}
             <line x1={12} y1={capY} x2={CELL_BM_W - 12} y2={capY} stroke="#d7cfbf" strokeWidth={1.2} />
             <line
               x1={12}
@@ -359,7 +361,6 @@ export function DrawingStudio({
             )}
           </svg>
 
-          {/* Capa superior transparente para los trazos del usuario (la goma solo recorta tinta) */}
           <canvas
             ref={canvasRef}
             className="pad-canvas"
@@ -375,7 +376,7 @@ export function DrawingStudio({
         <div className="draw-sidebar card">
           <div>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ink-muted)', marginBottom: 8 }}>
-              HERRAMIENTA Y TRAZO
+              {t.draw.toolSection}
             </div>
             <div className="tool-row">
               <button
@@ -383,14 +384,14 @@ export function DrawingStudio({
                 className={`btn btn-sm ${tool === 'pen' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setTool('pen')}
               >
-                <PenTool size={15} /> Birome
+                <PenTool size={15} /> {t.draw.pen}
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${tool === 'eraser' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setTool('eraser')}
               >
-                <Eraser size={15} /> Goma
+                <Eraser size={15} /> {t.draw.eraser}
               </button>
               <button
                 type="button"
@@ -398,14 +399,14 @@ export function DrawingStudio({
                 onClick={() => setShowGhost((g) => !g)}
               >
                 {showGhost ? <Eye size={15} /> : <EyeOff size={15} />}
-                {showGhost ? 'Ocultar guía' : 'Ver guía'}
+                {showGhost ? t.draw.hideGuide : t.draw.showGuide}
               </button>
             </div>
           </div>
 
           <div>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ink-muted)', marginBottom: 8 }}>
-              GROSOR DE PUNTA
+              {t.draw.sizeSection}
             </div>
             <div className="tool-row">
               {PEN_PRESETS.map((p) => (
@@ -418,7 +419,7 @@ export function DrawingStudio({
                     setTool('pen');
                   }}
                 >
-                  {p.label}
+                  {t.draw.sizes[p.id]}
                 </button>
               ))}
             </div>
@@ -431,7 +432,7 @@ export function DrawingStudio({
               onClick={handleUndo}
               disabled={currentStrokes.length === 0}
             >
-              <Undo2 size={15} /> Deshacer
+              <Undo2 size={15} /> {t.draw.undo}
             </button>
             <button
               type="button"
@@ -439,7 +440,7 @@ export function DrawingStudio({
               onClick={handleClear}
               disabled={currentStrokes.length === 0 && !existingBitmap}
             >
-              <Trash2 size={15} /> Borrar letra
+              <Trash2 size={15} /> {t.draw.clearLetter}
             </button>
           </div>
 
@@ -453,18 +454,16 @@ export function DrawingStudio({
               lineHeight: 1.45,
             }}
           >
-            <strong>Tip:</strong> apoyá la base de cada letra en la línea azul. Minúsculas hasta la
-            línea punteada; mayúsculas hasta la línea superior. Si dibujás con lápiz táctil, la
-            presión cambia el grosor del trazo.
+            <strong>{t.draw.tipLabel}</strong> {t.draw.tipBody}
           </div>
 
           {!isModal && (
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 4 }}>
               <button type="button" className="btn btn-secondary" onClick={() => stepCell(-1)}>
-                <ChevronLeft size={17} /> Anterior
+                <ChevronLeft size={17} /> {t.draw.prev}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => stepCell(1)}>
-                Siguiente <ChevronRight size={17} />
+                {t.draw.next} <ChevronRight size={17} />
               </button>
             </div>
           )}

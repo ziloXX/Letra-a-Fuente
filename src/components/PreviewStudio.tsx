@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Sliders, Sparkles } from 'lucide-react';
 import type { FontBuildResult } from '../core/fontBuilder';
 import type { FontSettings } from '../core/storage';
+import { TRANSLATIONS, useI18n } from '../i18n';
 
 interface PreviewStudioProps {
   fontName: string;
@@ -15,9 +16,6 @@ interface PreviewStudioProps {
 
 type PaperStyle = 'ruled' | 'grid' | 'cream' | 'postit';
 type InkColor = '#1b2a5b' | '#161b29' | '#4b5263' | '#7d1e2f';
-
-const SAMPLE_TEXT =
-  'Hola! Esto está escrito con mi propia letra.\nEn lluvia, perro o acceso las letras repetidas usan versiones distintas. ♥';
 
 function hashPos(idx: number, code: number): number {
   let x = ((idx + 1) * 2654435761) ^ (code * 374761393);
@@ -35,7 +33,7 @@ interface CharToken {
 }
 
 function tokenizeHandwriting(text: string, organic: boolean): CharToken[] {
-  const MINUSCULA = /[a-zñáéíóúü]/;
+  const MINUSCULA = /[a-zñáàâãäçéèêëíîïóòôõöúùûüœß]/;
   let lastCh = '';
   let lastVar: 0 | 1 = 0;
   const tokens: CharToken[] = [];
@@ -77,12 +75,22 @@ export function PreviewStudio({
   onChangeSettings,
   onGoToCapture,
 }: PreviewStudioProps) {
-  const [text, setText] = useState(SAMPLE_TEXT);
+  const { t } = useI18n();
+  const [text, setText] = useState(t.preview.sampleText);
   const [paper, setPaper] = useState<PaperStyle>('ruled');
   const [ink, setInk] = useState<InkColor>('#1b2a5b');
   const [families, setFamilies] = useState<{ a: string; b: string } | null>(null);
   const revRef = useRef(0);
   const loadedFontsRef = useRef<FontFace[]>([]);
+
+  useEffect(() => {
+    setText((prev) => {
+      const isBuiltInSample = Object.values(TRANSLATIONS).some(
+        (tr) => tr.preview.sampleText === prev,
+      );
+      return isBuiltInSample ? t.preview.sampleText : prev;
+    });
+  }, [t.preview.sampleText]);
 
   useEffect(() => {
     if (!fontResult) {
@@ -250,7 +258,7 @@ export function PreviewStudio({
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(fontName || 'miletra').toLowerCase()}-nota.png`;
+    a.download = `${(fontName || t.defaults.fontName).toLowerCase()}-note.png`;
     a.click();
   };
 
@@ -259,14 +267,13 @@ export function PreviewStudio({
       <div className="card" style={{ textAlign: 'center', padding: '44px 24px' }}>
         <Sparkles size={34} color="#c84b31" />
         <h2 style={{ fontFamily: 'var(--font-display)', color: 'var(--ink)', marginBottom: 8 }}>
-          Todavía no hay letras cargadas
+          {t.preview.emptyTitle}
         </h2>
         <p style={{ color: 'var(--ink-muted)', maxWidth: 460, margin: '0 auto 18px' }}>
-          Subí las fotos de tu plantilla o dibujá algunas minúsculas en pantalla para ver tu fuente
-          cobrar vida acá.
+          {t.preview.emptyBody}
         </p>
         <button type="button" className="btn btn-primary" onClick={onGoToCapture}>
-          Ir a Capturar o Dibujar
+          {t.preview.emptyCta}
         </button>
       </div>
     );
@@ -276,7 +283,7 @@ export function PreviewStudio({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {buildError && (
         <div className="alert-banner warning">
-          <strong>No se pudo armar la fuente:</strong> {buildError}
+          <strong>{t.preview.errorPrefix}</strong> {buildError}
         </div>
       )}
 
@@ -315,7 +322,7 @@ export function PreviewStudio({
             )}
           </p>
         ) : (
-          <p style={{ color: 'var(--ink-muted)', margin: 0 }}>Preparando tu fuente…</p>
+          <p style={{ color: 'var(--ink-muted)', margin: 0 }}>{t.preview.loading}</p>
         )}
       </div>
 
@@ -324,7 +331,7 @@ export function PreviewStudio({
           rows={3}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Escribí cualquier frase para probar tu letra..."
+          placeholder={t.preview.textareaPlaceholder}
           style={{
             width: '100%',
             padding: 12,
@@ -336,15 +343,23 @@ export function PreviewStudio({
           }}
         />
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 10,
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <div className="segmented" aria-label="Tipo de papel">
+            <div className="segmented" aria-label={t.preview.paperAria}>
               {(
                 [
-                  ['ruled', 'Rayado'],
-                  ['grid', 'Cuadriculado'],
-                  ['cream', 'Liso'],
-                  ['postit', 'Post-it'],
+                  ['ruled', t.preview.papers.ruled],
+                  ['grid', t.preview.papers.grid],
+                  ['cream', t.preview.papers.cream],
+                  ['postit', t.preview.papers.postit],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -358,13 +373,13 @@ export function PreviewStudio({
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} aria-label="Color de tinta">
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} aria-label={t.preview.inkAria}>
               {(
                 [
-                  ['#1b2a5b', 'Birome azul'],
-                  ['#161b29', 'Tinta negra'],
-                  ['#4b5263', 'Lápiz'],
-                  ['#7d1e2f', 'Bordó'],
+                  ['#1b2a5b', t.preview.inks.blue],
+                  ['#161b29', t.preview.inks.black],
+                  ['#4b5263', t.preview.inks.pencil],
+                  ['#7d1e2f', t.preview.inks.burgundy],
                 ] as const
               ).map(([hex, label]) => (
                 <button
@@ -392,22 +407,21 @@ export function PreviewStudio({
             onClick={exportNoteImage}
             disabled={!families}
           >
-            <ImageIcon size={15} /> Guardar como imagen
+            <ImageIcon size={15} /> {t.preview.saveImage}
           </button>
         </div>
       </div>
 
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: 'var(--ink)' }}>
-          <Sliders size={16} /> Ajustes de tu letra
+          <Sliders size={16} /> {t.preview.settingsTitle}
         </strong>
 
         <div className="toggle-row">
           <div>
-            <strong>Emparejar tamaño de minúsculas</strong>
+            <strong>{t.preview.equalizeTitle}</strong>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-              Hace que todas las minúsculas midan parecido, dejando más altas la b, d, l y por
-              debajo del renglón la g, j, p, q, y
+              {t.preview.equalizeDesc}
             </div>
           </div>
           <input
@@ -419,9 +433,9 @@ export function PreviewStudio({
 
         <div className="toggle-row">
           <div>
-            <strong>Inclinación natural en la vista previa</strong>
+            <strong>{t.preview.tiltTitle}</strong>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-              Le da una pequeña inclinación a cada letra para que parezca escrita a mano
+              {t.preview.tiltDesc}
             </div>
           </div>
           <input
@@ -433,9 +447,9 @@ export function PreviewStudio({
 
         <div className="toggle-row">
           <div>
-            <strong>Usar corazón prolijo automático (♥)</strong>
+            <strong>{t.preview.heartTitle}</strong>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-              Si lo desactivás, usa el corazón que dibujaste vos
+              {t.preview.heartDesc}
             </div>
           </div>
           <input
@@ -448,7 +462,7 @@ export function PreviewStudio({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
           <div className="control-group">
             <div className="control-label">
-              <span>Espaciado entre letras</span>
+              <span>{t.preview.letterSpacing}</span>
               <span className="val">{Math.round(((settings.side - 10) / 80) * 100)} %</span>
             </div>
             <input
@@ -463,7 +477,7 @@ export function PreviewStudio({
 
           <div className="control-group">
             <div className="control-label">
-              <span>Ancho del espacio</span>
+              <span>{t.preview.spaceWidth}</span>
               <span className="val">{Math.round(((settings.spaceWidth - 180) / 340) * 100)} %</span>
             </div>
             <input
@@ -480,7 +494,7 @@ export function PreviewStudio({
 
           <div className="control-group">
             <div className="control-label">
-              <span>Suavizado del trazo</span>
+              <span>{t.preview.smoothing}</span>
               <span className="val">{Math.round(((settings.smoothing - 0.35) / 1.1) * 100)} %</span>
             </div>
             <input
@@ -497,13 +511,13 @@ export function PreviewStudio({
 
           <div className="control-group">
             <div className="control-label">
-              <span>Grosor de la letra</span>
+              <span>{t.preview.thickness}</span>
             </div>
             <div className="segmented" style={{ width: 'fit-content' }}>
               {[
-                [-1, 'Más fino'],
-                [0, 'Original'],
-                [1, 'Más grueso'],
+                [-1, t.preview.thicknessOptions.thin],
+                [0, t.preview.thicknessOptions.original],
+                [1, t.preview.thicknessOptions.thick],
               ].map(([v, label]) => (
                 <button
                   key={String(v)}

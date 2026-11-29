@@ -47,20 +47,77 @@ export const GUIDES_RATIO = {
   base: (BASE_Y - CELL_INNER_PAD.top) / (CELL_H - CELL_INNER_PAD.top - CELL_INNER_PAD.bottom),
 } as const;
 
+export type TemplateLocale = 'en' | 'es' | 'pt' | 'fr' | 'de';
+
 export const LOWER = Array.from('abcdefghijklmnñopqrstuvwxyz');
 
-export const PAGES: readonly (readonly string[])[] = [
-  // Hoja 1: minúsculas dos veces + vocales con tilde / diéresis + signos españoles y corazón
-  [...LOWER, ...LOWER, ...Array.from('áéíóúü'), '¡', '¿', '♥'],
-  // Hoja 2: mayúsculas, números y signos
-  [
-    ...Array.from('ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'),
-    ...Array.from('ÁÉÍÓÚ'),
-    ...Array.from('0123456789'),
-    ...Array.from(".,;:!?\"'()-"),
-    ...Array.from('…*/&@+'),
+const RAW_TEMPLATE_PAGES: Record<TemplateLocale, readonly [readonly string[], readonly string[]]> = {
+  en: [
+    [...Array.from('abcdefghijklmnopqrstuvwxyz'), ...Array.from('abcdefghijklmnopqrstuvwxyz'), '♥'],
+    [
+      ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+      ...Array.from('0123456789'),
+      ...Array.from(".,;:!?\"'()-"),
+      ...Array.from('…*/&@+$%#_'),
+    ],
   ],
-];
+  es: [
+    [...LOWER, ...LOWER, ...Array.from('áéíóúü'), '¡', '¿', '♥'],
+    [
+      ...Array.from('ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'),
+      ...Array.from('ÁÉÍÓÚ'),
+      ...Array.from('0123456789'),
+      ...Array.from(".,;:!?\"'()-"),
+      ...Array.from('…*/&@+'),
+    ],
+  ],
+  pt: [
+    [
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('áàâãçéêíóôõ'),
+    ],
+    [
+      'ú',
+      ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+      ...Array.from('ÁÀÂÃÇÉÊÍÓÔÕÚ'),
+      ...Array.from('0123456789'),
+      ...Array.from(".,;:!?\"'()-"),
+      ...Array.from('&@♥'),
+    ],
+  ],
+  fr: [
+    [
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('àâçéèêëîïôù'),
+    ],
+    [
+      ...Array.from('ûüœ'),
+      ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+      ...Array.from('ÀÂÇÉÈÊÔŒ'),
+      ...Array.from('0123456789'),
+      ...Array.from(".,;:!?\"'()-"),
+      ...Array.from('«»&@♥'),
+    ],
+  ],
+  de: [
+    [
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('abcdefghijklmnopqrstuvwxyz'),
+      ...Array.from('äöüß♥'),
+    ],
+    [
+      ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+      ...Array.from('ÄÖÜ'),
+      ...Array.from('0123456789'),
+      ...Array.from(".,;:!?\"'()-"),
+      ...Array.from('…*/&@+€%'),
+    ],
+  ],
+};
+
+export const PAGES: readonly (readonly string[])[] = RAW_TEMPLATE_PAGES.es;
 
 export type GlyphBlockId = 'lower-a' | 'lower-b' | 'upper' | 'symbols';
 
@@ -100,12 +157,32 @@ export const GLYPH_BLOCKS: readonly GlyphBlockMeta[] = [
 
 export interface CellSpec {
   id: string;
+  legacyId: string;
   page: 0 | 1;
   index: number;
   char: string;
   variant: 0 | 1;
   block: GlyphBlockId;
   label: string;
+}
+
+export interface TemplateLayout {
+  locale: TemplateLocale;
+  pages: readonly [readonly string[], readonly string[]];
+  allCells: readonly CellSpec[];
+  cellById: Readonly<Record<string, CellSpec>>;
+  cellByLegacyId: Readonly<Record<string, CellSpec>>;
+  cellsByBlock: Readonly<Record<GlyphBlockId, readonly CellSpec[]>>;
+}
+
+export function glyphKey(char: string, variant: 0 | 1): string {
+  return `v${variant}:${char}`;
+}
+
+export function parseGlyphKey(key: string): { char: string; variant: 0 | 1 } | null {
+  if (key.startsWith('v0:')) return { variant: 0, char: key.slice(3) };
+  if (key.startsWith('v1:')) return { variant: 1, char: key.slice(3) };
+  return null;
 }
 
 export function cellId(page: 0 | 1, index: number): string {
@@ -139,48 +216,12 @@ export function cellCropBoxPx(i: number, scale = SCALE_PX_PER_MM): {
   return { x0, y0, x1, y1, basePx };
 }
 
-export function variantOf(page: 0 | 1, i: number): 0 | 1 {
-  return page === 0 && i >= 27 && i < 54 ? 1 : 0;
-}
-
-function blockOf(page: 0 | 1, i: number): GlyphBlockId {
-  if (page === 0) {
-    if (i < 27 || (i >= 54 && i < 60)) return 'lower-a';
-    if (i < 54) return 'lower-b';
-    return 'symbols';
-  }
-  return i < 32 ? 'upper' : 'symbols';
-}
-
-export const ALL_CELLS: readonly CellSpec[] = PAGES.flatMap((chars, pageIdx) => {
-  const page = pageIdx as 0 | 1;
-  return chars.map((char, index) => {
-    const variant = variantOf(page, index);
-    return {
-      id: cellId(page, index),
-      page,
-      index,
-      char,
-      variant,
-      block: blockOf(page, index),
-      label: variant === 1 ? `${char} (B)` : char,
-    };
-  });
-});
-
-export const CELL_BY_ID: Readonly<Record<string, CellSpec>> = Object.fromEntries(
-  ALL_CELLS.map((cell) => [cell.id, cell]),
-);
-
-export const CELLS_BY_BLOCK: Readonly<Record<GlyphBlockId, readonly CellSpec[]>> = {
-  'lower-a': ALL_CELLS.filter((c) => c.block === 'lower-a'),
-  'lower-b': ALL_CELLS.filter((c) => c.block === 'lower-b'),
-  upper: ALL_CELLS.filter((c) => c.block === 'upper'),
-  symbols: ALL_CELLS.filter((c) => c.block === 'symbols'),
-};
-
 export function isLowercaseChar(ch: string): boolean {
-  return /^[a-zñáéíóúü]$/.test(ch);
+  return /^[a-zñáéíóúüàâãçèêëîïôùûœß]$/.test(ch);
+}
+
+export function isUppercaseChar(ch: string): boolean {
+  return /^[A-ZÑÁÉÍÓÚÀÂÃÇÈÊÍÔÕÚŒÄÖÜ]$/.test(ch);
 }
 
 export function isDescenderChar(ch: string): boolean {
@@ -188,5 +229,95 @@ export function isDescenderChar(ch: string): boolean {
 }
 
 export function isAscenderChar(ch: string): boolean {
-  return 'bdfhklt'.includes(ch);
+  return 'bdfhkltß'.includes(ch);
 }
+
+function buildTemplateLayout(
+  locale: TemplateLocale,
+  pages: readonly [readonly string[], readonly string[]],
+): TemplateLayout {
+  const seenLower = new Set<string>();
+  const allCells: CellSpec[] = [];
+
+  for (const page of [0, 1] as const) {
+    const chars = pages[page];
+    for (let index = 0; index < chars.length; index++) {
+      const char = chars[index];
+      let variant: 0 | 1 = 0;
+      let block: GlyphBlockId;
+
+      if (isLowercaseChar(char)) {
+        if (seenLower.has(char)) {
+          variant = 1;
+          block = 'lower-b';
+        } else {
+          seenLower.add(char);
+          block = 'lower-a';
+        }
+      } else if (isUppercaseChar(char)) {
+        block = 'upper';
+      } else {
+        block = 'symbols';
+      }
+
+      allCells.push({
+        id: glyphKey(char, variant),
+        legacyId: cellId(page, index),
+        page,
+        index,
+        char,
+        variant,
+        block,
+        label: variant === 1 ? `${char} (B)` : char,
+      });
+    }
+  }
+
+  return {
+    locale,
+    pages,
+    allCells,
+    cellById: Object.fromEntries(allCells.map((cell) => [cell.id, cell])),
+    cellByLegacyId: Object.fromEntries(allCells.map((cell) => [cell.legacyId, cell])),
+    cellsByBlock: {
+      'lower-a': allCells.filter((c) => c.block === 'lower-a'),
+      'lower-b': allCells.filter((c) => c.block === 'lower-b'),
+      upper: allCells.filter((c) => c.block === 'upper'),
+      symbols: allCells.filter((c) => c.block === 'symbols'),
+    },
+  };
+}
+
+export const TEMPLATE_LAYOUTS: Record<TemplateLocale, TemplateLayout> = {
+  en: buildTemplateLayout('en', RAW_TEMPLATE_PAGES.en),
+  es: buildTemplateLayout('es', RAW_TEMPLATE_PAGES.es),
+  pt: buildTemplateLayout('pt', RAW_TEMPLATE_PAGES.pt),
+  fr: buildTemplateLayout('fr', RAW_TEMPLATE_PAGES.fr),
+  de: buildTemplateLayout('de', RAW_TEMPLATE_PAGES.de),
+};
+
+export function getTemplateLayout(locale: TemplateLocale): TemplateLayout {
+  return TEMPLATE_LAYOUTS[locale] ?? TEMPLATE_LAYOUTS.en;
+}
+
+export function migrateLegacyCellKey(key: string): string {
+  if (key.startsWith('v0:') || key.startsWith('v1:')) return key;
+  const legacy = TEMPLATE_LAYOUTS.es.cellByLegacyId[key];
+  return legacy ? legacy.id : key;
+}
+
+export function migrateLegacyMap<T>(record: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [key, val] of Object.entries(record)) {
+    const nextKey = migrateLegacyCellKey(key);
+    if (!(nextKey in out) || key === nextKey) {
+      out[nextKey] = val;
+    }
+  }
+  return out;
+}
+
+export const ALL_CELLS: readonly CellSpec[] = TEMPLATE_LAYOUTS.es.allCells;
+export const CELL_BY_ID: Readonly<Record<string, CellSpec>> = TEMPLATE_LAYOUTS.es.cellById;
+export const CELLS_BY_BLOCK: Readonly<Record<GlyphBlockId, readonly CellSpec[]>> =
+  TEMPLATE_LAYOUTS.es.cellsByBlock;

@@ -1,7 +1,7 @@
 {
   "name": "Letra a Fuente",
   "short_name": "Letra a Fuente",
-  "description": "Convertí tu letra manuscrita en una fuente lista para usar, desde fotos o dibujando con el dedo.",
+  "description": "Turn your handwriting into an installable font from photos or by drawing with your finger.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f6f2e9",

@@ -19,10 +19,10 @@ import {
   MARK_C,
   PAGE_H,
   PAGE_W,
-  PAGES,
   SCALE_PX_PER_MM,
   cellCropBoxPx,
-  cellId,
+  getTemplateLayout,
+  type TemplateLocale,
 } from './layout';
 
 export interface GlyphBitmap {
@@ -303,13 +303,15 @@ export function extractCells(
   pageW: number,
   _pageH: number,
   pageId: 0 | 1,
+  locale: TemplateLocale = 'es',
 ): { cells: Record<string, GlyphBitmap>; emptyCellIds: string[] } {
-  const chars = PAGES[pageId];
+  const pageCells = getTemplateLayout(locale).allCells.filter((c) => c.page === pageId);
   const cells: Record<string, GlyphBitmap> = {};
   const emptyCellIds: string[] = [];
 
-  for (let i = 0; i < chars.length; i++) {
-    const { x0, y0, x1, y1, basePx } = cellCropBoxPx(i, SCALE_PX_PER_MM);
+  for (let i = 0; i < pageCells.length; i++) {
+    const spec = pageCells[i];
+    const { x0, y0, x1, y1, basePx } = cellCropBoxPx(spec.index, SCALE_PX_PER_MM);
     const cw = x1 - x0;
     const ch = y1 - y0;
     const sub = new Uint8Array(cw * ch);
@@ -359,7 +361,7 @@ export function extractCells(
       }
     }
 
-    const id = cellId(pageId, i);
+    const id = spec.id;
     if (inkSum < 60) {
       emptyCellIds.push(id);
     } else {
@@ -385,6 +387,7 @@ export function scanPhoto(
     threshold?: number;
     manualCorners?: [Point, Point, Point, Point];
     forcedRotation?: number;
+    locale?: TemplateLocale;
   } = {},
 ): ScanResult | { status: 'needs_corners'; width: number; height: number } {
   const gray =
@@ -406,7 +409,13 @@ export function scanPhoto(
     straightenFromCorners(gray, rgba, w, h, corners, opts.forcedRotation);
   const pageId = detectPageId(warpedGray, warpedW, warpedH);
   const mask = computeInkMask(warpedGray, warpedW, warpedH, opts.threshold ?? 0.58);
-  const { cells, emptyCellIds } = extractCells(mask, warpedW, warpedH, pageId);
+  const { cells, emptyCellIds } = extractCells(
+    mask,
+    warpedW,
+    warpedH,
+    pageId,
+    opts.locale ?? 'es',
+  );
 
   return {
     corners,

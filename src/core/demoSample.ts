@@ -3,7 +3,7 @@
  * usando trazos vectoriales rasterizados con perfect-freehand y alineados a las guías.
  */
 
-import { ALL_CELLS, GUIDES_RATIO } from './layout';
+import { getTemplateLayout, GUIDES_RATIO, type TemplateLocale } from './layout';
 import type { GlyphBitmap } from './sheetScanner';
 import { rasterizeStrokesToBitmap, type DrawnStroke, type StrokePoint } from './strokeRaster';
 
@@ -63,9 +63,59 @@ const ACUTE: Poly = [
   [0.55, CAP_Y + 0.02],
   [0.46, MID_Y - 0.08],
 ];
+const GRAVE: Poly = [
+  [0.45, CAP_Y + 0.02],
+  [0.54, MID_Y - 0.08],
+];
+const CIRC: Poly = [
+  [0.41, MID_Y - 0.08],
+  [0.50, MID_Y - 0.16],
+  [0.59, MID_Y - 0.08],
+];
+const UMLAUT: Poly[] = [
+  [
+    [0.43, MID_Y - 0.12],
+    [0.44, MID_Y - 0.11],
+  ],
+  [
+    [0.56, MID_Y - 0.12],
+    [0.57, MID_Y - 0.11],
+  ],
+];
 const CAP_ACUTE: Poly = [
   [0.56, CAP_Y - 0.12],
   [0.47, CAP_Y - 0.04],
+];
+const CAP_GRAVE: Poly = [
+  [0.44, CAP_Y - 0.12],
+  [0.53, CAP_Y - 0.04],
+];
+const CAP_CIRC: Poly = [
+  [0.41, CAP_Y - 0.04],
+  [0.50, CAP_Y - 0.12],
+  [0.59, CAP_Y - 0.04],
+];
+const CAP_TILDE: Poly = [
+  [0.39, CAP_Y - 0.09],
+  [0.47, CAP_Y - 0.12],
+  [0.54, CAP_Y - 0.09],
+  [0.61, CAP_Y - 0.12],
+];
+const CAP_UMLAUT: Poly[] = [
+  [
+    [0.42, CAP_Y - 0.10],
+    [0.43, CAP_Y - 0.09],
+  ],
+  [
+    [0.57, CAP_Y - 0.10],
+    [0.58, CAP_Y - 0.09],
+  ],
+];
+const CEDILLA: Poly = [
+  [0.51, BASE_Y],
+  [0.49, BASE_Y + 0.06],
+  [0.55, BASE_Y + 0.10],
+  [0.47, BASE_Y + 0.12],
 ];
 
 const GLYPH_POLYS: Record<string, Poly[]> = {
@@ -136,25 +186,71 @@ const GLYPH_POLYS: Record<string, Poly[]> = {
   y: [[[0.36, MID_Y], [0.49, BASE_Y - 0.01]], [[0.63, MID_Y], [0.42, DESC_Y]]],
   z: [[[0.36, MID_Y], [0.62, MID_Y], [0.36, BASE_Y], [0.63, BASE_Y]]],
   á: [oval(0.46, MID_CY, 0.13, HALF_X * 0.94), [[0.59, MID_Y], [0.59, BASE_Y - 0.04], [0.64, BASE_Y]], ACUTE],
+  à: [oval(0.46, MID_CY, 0.13, HALF_X * 0.94), [[0.59, MID_Y], [0.59, BASE_Y - 0.04], [0.64, BASE_Y]], GRAVE],
+  â: [oval(0.46, MID_CY, 0.13, HALF_X * 0.94), [[0.59, MID_Y], [0.59, BASE_Y - 0.04], [0.64, BASE_Y]], CIRC],
+  ã: [oval(0.46, MID_CY, 0.13, HALF_X * 0.94), [[0.59, MID_Y], [0.59, BASE_Y - 0.04], [0.64, BASE_Y]], TILDE],
+  ä: [oval(0.46, MID_CY, 0.13, HALF_X * 0.94), [[0.59, MID_Y], [0.59, BASE_Y - 0.04], [0.64, BASE_Y]], ...UMLAUT],
+  ç: [arc(0.51, MID_CY, 0.14, HALF_X * 0.96, -0.45, -Math.PI * 1.65), CEDILLA],
   é: [
     [[0.37, MID_CY], [0.61, MID_CY - 0.01]],
     arc(0.49, MID_CY, 0.13, HALF_X * 0.96, 0, -Math.PI * 1.72),
     ACUTE,
   ],
+  è: [
+    [[0.37, MID_CY], [0.61, MID_CY - 0.01]],
+    arc(0.49, MID_CY, 0.13, HALF_X * 0.96, 0, -Math.PI * 1.72),
+    GRAVE,
+  ],
+  ê: [
+    [[0.37, MID_CY], [0.61, MID_CY - 0.01]],
+    arc(0.49, MID_CY, 0.13, HALF_X * 0.96, 0, -Math.PI * 1.72),
+    CIRC,
+  ],
+  ë: [
+    [[0.37, MID_CY], [0.61, MID_CY - 0.01]],
+    arc(0.49, MID_CY, 0.13, HALF_X * 0.96, 0, -Math.PI * 1.72),
+    ...UMLAUT,
+  ],
   í: [[[0.50, MID_Y], [0.50, BASE_Y]], ACUTE],
+  î: [[[0.50, MID_Y], [0.50, BASE_Y]], CIRC],
+  ï: [[[0.50, MID_Y], [0.50, BASE_Y]], ...UMLAUT],
   ó: [oval(0.50, MID_CY, 0.14, HALF_X * 0.96), ACUTE],
+  ô: [oval(0.50, MID_CY, 0.14, HALF_X * 0.96), CIRC],
+  õ: [oval(0.50, MID_CY, 0.14, HALF_X * 0.96), TILDE],
+  ö: [oval(0.50, MID_CY, 0.14, HALF_X * 0.96), ...UMLAUT],
   ú: [
     [[0.37, MID_Y], [0.37, BASE_Y - 0.08]],
     arc(0.49, BASE_Y - 0.08, 0.12, 0.08, Math.PI, 0, 8),
     [[0.61, MID_Y], [0.62, BASE_Y]],
     ACUTE,
   ],
+  ù: [
+    [[0.37, MID_Y], [0.37, BASE_Y - 0.08]],
+    arc(0.49, BASE_Y - 0.08, 0.12, 0.08, Math.PI, 0, 8),
+    [[0.61, MID_Y], [0.62, BASE_Y]],
+    GRAVE,
+  ],
+  û: [
+    [[0.37, MID_Y], [0.37, BASE_Y - 0.08]],
+    arc(0.49, BASE_Y - 0.08, 0.12, 0.08, Math.PI, 0, 8),
+    [[0.61, MID_Y], [0.62, BASE_Y]],
+    CIRC,
+  ],
   ü: [
     [[0.37, MID_Y], [0.37, BASE_Y - 0.08]],
     arc(0.49, BASE_Y - 0.08, 0.12, 0.08, Math.PI, 0, 8),
     [[0.61, MID_Y], [0.62, BASE_Y]],
-    [[0.43, MID_Y - 0.12], [0.44, MID_Y - 0.11]],
-    [[0.56, MID_Y - 0.12], [0.57, MID_Y - 0.11]],
+    ...UMLAUT,
+  ],
+  œ: [
+    oval(0.39, MID_CY, 0.11, HALF_X * 0.94),
+    [[0.50, MID_CY], [0.71, MID_CY - 0.01]],
+    arc(0.60, MID_CY, 0.12, HALF_X * 0.94, 0, -Math.PI * 1.7),
+  ],
+  ß: [
+    [[0.37, BASE_Y], [0.37, CAP_Y + 0.08]],
+    arc(0.47, CAP_Y + 0.08, 0.10, 0.08, -Math.PI, Math.PI * 0.42),
+    arc(0.49, MID_CY, 0.13, HALF_X * 0.98, -Math.PI * 0.5, Math.PI * 0.82),
   ],
 
   A: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]]],
@@ -203,14 +299,35 @@ const GLYPH_POLYS: Record<string, Poly[]> = {
   Y: [[[0.33, CAP_Y], [0.50, CAP_CY], [0.67, CAP_Y]], [[0.50, CAP_CY], [0.50, BASE_Y]]],
   Z: [[[0.34, CAP_Y], [0.66, CAP_Y], [0.34, BASE_Y], [0.67, BASE_Y]]],
   Á: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]], CAP_ACUTE],
+  À: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]], CAP_GRAVE],
+  Â: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]], CAP_CIRC],
+  Ã: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]], CAP_TILDE],
+  Ä: [[[0.32, BASE_Y], [0.50, CAP_Y], [0.68, BASE_Y]], [[0.38, MID_Y + 0.03], [0.62, MID_Y + 0.02]], ...CAP_UMLAUT],
+  Ç: [arc(0.53, CAP_CY, 0.18, HALF_CAP, -0.45, -Math.PI * 1.6), CEDILLA],
   É: [[[0.63, CAP_Y], [0.37, CAP_Y], [0.37, BASE_Y], [0.64, BASE_Y]], [[0.37, CAP_CY], [0.58, CAP_CY]], CAP_ACUTE],
+  È: [[[0.63, CAP_Y], [0.37, CAP_Y], [0.37, BASE_Y], [0.64, BASE_Y]], [[0.37, CAP_CY], [0.58, CAP_CY]], CAP_GRAVE],
+  Ê: [[[0.63, CAP_Y], [0.37, CAP_Y], [0.37, BASE_Y], [0.64, BASE_Y]], [[0.37, CAP_CY], [0.58, CAP_CY]], CAP_CIRC],
   Í: [[[0.50, CAP_Y], [0.50, BASE_Y]], CAP_ACUTE],
   Ó: [oval(0.50, CAP_CY, 0.18, HALF_CAP), CAP_ACUTE],
+  Ô: [oval(0.50, CAP_CY, 0.18, HALF_CAP), CAP_CIRC],
+  Õ: [oval(0.50, CAP_CY, 0.18, HALF_CAP), CAP_TILDE],
+  Ö: [oval(0.50, CAP_CY, 0.18, HALF_CAP), ...CAP_UMLAUT],
   Ú: [
     [[0.34, CAP_Y], [0.34, BASE_Y - 0.12]],
     arc(0.50, BASE_Y - 0.12, 0.16, 0.12, Math.PI, 0, 8),
     [[0.66, BASE_Y - 0.12], [0.66, CAP_Y]],
     CAP_ACUTE,
+  ],
+  Ü: [
+    [[0.34, CAP_Y], [0.34, BASE_Y - 0.12]],
+    arc(0.50, BASE_Y - 0.12, 0.16, 0.12, Math.PI, 0, 8),
+    [[0.66, BASE_Y - 0.12], [0.66, CAP_Y]],
+    ...CAP_UMLAUT,
+  ],
+  Œ: [
+    oval(0.35, CAP_CY, 0.13, HALF_CAP),
+    [[0.71, CAP_Y], [0.49, CAP_Y], [0.49, BASE_Y], [0.72, BASE_Y]],
+    [[0.49, CAP_CY], [0.67, CAP_CY]],
   ],
 
   '0': [oval(0.50, CAP_CY, 0.15, HALF_CAP)],
@@ -275,18 +392,49 @@ const GLYPH_POLYS: Record<string, Poly[]> = {
   ],
   '@': [oval(0.50, MID_CY, 0.09, 0.08), arc(0.50, MID_CY, 0.19, 0.18, 0.3, -Math.PI * 1.7)],
   '+': [[[0.50, CAP_CY - 0.11], [0.50, CAP_CY + 0.11]], [[0.38, CAP_CY], [0.62, CAP_CY]]],
+  $: [
+    arc(0.50, CAP_Y + CAP_H * 0.26, 0.13, CAP_H * 0.24, -0.35, -Math.PI * 1.45),
+    arc(0.50, CAP_Y + CAP_H * 0.74, 0.13, CAP_H * 0.24, -Math.PI * 0.55, Math.PI * 0.85),
+    [[0.50, CAP_Y - 0.05], [0.50, BASE_Y + 0.04]],
+  ],
+  '%': [
+    oval(0.37, CAP_Y + 0.08, 0.07, 0.07),
+    [[0.64, CAP_Y], [0.36, BASE_Y]],
+    oval(0.62, BASE_Y - 0.08, 0.07, 0.07),
+  ],
+  '#': [
+    [[0.41, CAP_Y + 0.04], [0.36, BASE_Y - 0.02]],
+    [[0.60, CAP_Y + 0.04], [0.55, BASE_Y - 0.02]],
+    [[0.30, CAP_CY - 0.06], [0.68, CAP_CY - 0.06]],
+    [[0.28, CAP_CY + 0.08], [0.66, CAP_CY + 0.08]],
+  ],
+  _: [[[0.30, BASE_Y + 0.03], [0.70, BASE_Y + 0.03]]],
+  '«': [
+    [[0.46, MID_Y + 0.03], [0.35, MID_CY], [0.46, BASE_Y - 0.03]],
+    [[0.63, MID_Y + 0.03], [0.52, MID_CY], [0.63, BASE_Y - 0.03]],
+  ],
+  '»': [
+    [[0.37, MID_Y + 0.03], [0.48, MID_CY], [0.37, BASE_Y - 0.03]],
+    [[0.54, MID_Y + 0.03], [0.65, MID_CY], [0.54, BASE_Y - 0.03]],
+  ],
+  '€': [
+    arc(0.55, CAP_CY, 0.18, HALF_CAP, -0.45, -Math.PI * 1.55),
+    [[0.30, CAP_CY - 0.05], [0.59, CAP_CY - 0.05]],
+    [[0.30, CAP_CY + 0.06], [0.56, CAP_CY + 0.06]],
+  ],
   '♥': [[[0.50, BASE_Y - 0.02], [0.34, MID_CY - 0.08], [0.38, MID_Y - 0.08], [0.50, MID_Y], [0.62, MID_Y - 0.08], [0.66, MID_CY - 0.08], [0.50, BASE_Y - 0.02]]],
 };
 
-export function buildDemoSample(): {
+export function buildDemoSample(locale: TemplateLocale = 'es'): {
   cells: Record<string, GlyphBitmap>;
   strokes: Record<string, DrawnStroke[]>;
 } {
+  const layout = getTemplateLayout(locale);
   const cells: Record<string, GlyphBitmap> = {};
   const strokes: Record<string, DrawnStroke[]> = {};
 
-  for (let i = 0; i < ALL_CELLS.length; i++) {
-    const spec = ALL_CELLS[i];
+  for (let i = 0; i < layout.allCells.length; i++) {
+    const spec = layout.allCells[i];
     const polys = GLYPH_POLYS[spec.char];
     if (!polys) continue;
     const seed = i + (spec.variant === 1 ? 101 : 7);

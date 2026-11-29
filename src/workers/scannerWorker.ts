@@ -3,6 +3,7 @@
  */
 
 import type { Point } from '../core/imageOps';
+import type { TemplateLocale } from '../core/layout';
 import {
   computeInkMask,
   detectPageId,
@@ -17,6 +18,7 @@ export type ScannerWorkerRequest =
       type: 'SCAN_PHOTO';
       requestId: number;
       slotId: string;
+      locale: TemplateLocale;
       rgba: Uint8ClampedArray;
       width: number;
       height: number;
@@ -28,6 +30,7 @@ export type ScannerWorkerRequest =
       type: 'RESCAN_CACHED';
       requestId: number;
       slotId: string;
+      locale: TemplateLocale;
       threshold: number;
       manualCorners?: [Point, Point, Point, Point];
       forcedRotation?: number;
@@ -36,12 +39,14 @@ export type ScannerWorkerRequest =
       type: 'RETHRESHOLD';
       requestId: number;
       slotId: string;
+      locale: TemplateLocale;
       threshold: number;
     }
   | {
       type: 'OVERRIDE_PAGE';
       requestId: number;
       slotId: string;
+      locale: TemplateLocale;
       pageId: 0 | 1;
       threshold: number;
     };
@@ -89,6 +94,7 @@ interface CachedPhoto {
   gray: Uint8Array;
   width: number;
   height: number;
+  locale: TemplateLocale;
   corners?: [Point, Point, Point, Point];
   rotationIndex: number;
   warpedGray?: Uint8Array;
@@ -133,7 +139,7 @@ function runStraightenAndExtract(
   entry.pageId = pageId;
 
   const mask = computeInkMask(warpedGray, warpedW, warpedH, threshold);
-  const { cells, emptyCellIds } = extractCells(mask, warpedW, warpedH, pageId);
+  const { cells, emptyCellIds } = extractCells(mask, warpedW, warpedH, pageId, entry.locale);
 
   return {
     type: 'SCAN_RESULT',
@@ -166,6 +172,7 @@ self.onmessage = (ev: MessageEvent<ScannerWorkerRequest>) => {
         gray,
         width: msg.width,
         height: msg.height,
+        locale: msg.locale,
         rotationIndex: msg.forcedRotation ?? 0,
         pageId: 0,
       };
@@ -199,6 +206,7 @@ self.onmessage = (ev: MessageEvent<ScannerWorkerRequest>) => {
     if (msg.type === 'RESCAN_CACHED') {
       const entry = cache.get(msg.slotId);
       if (!entry) return;
+      entry.locale = msg.locale;
       const corners = msg.manualCorners ?? entry.corners ?? findMarkers(entry.gray, entry.width, entry.height);
       if (!corners) {
         self.postMessage({
@@ -226,6 +234,7 @@ self.onmessage = (ev: MessageEvent<ScannerWorkerRequest>) => {
     if (msg.type === 'RETHRESHOLD' || msg.type === 'OVERRIDE_PAGE') {
       const entry = cache.get(msg.slotId);
       if (!entry || !entry.warpedGray || !entry.warpedW || !entry.warpedH) return;
+      entry.locale = msg.locale;
       if (msg.type === 'OVERRIDE_PAGE') {
         entry.pageId = msg.pageId;
       }
@@ -240,6 +249,7 @@ self.onmessage = (ev: MessageEvent<ScannerWorkerRequest>) => {
         entry.warpedW,
         entry.warpedH,
         entry.pageId,
+        entry.locale,
       );
       self.postMessage({
         type: 'RETHRESHOLD_RESULT',

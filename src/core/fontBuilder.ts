@@ -9,7 +9,7 @@
 import * as opentype from 'opentype.js';
 import { strToU8, zipSync } from 'fflate';
 import { buildCaltGsubTable, injectSfntTable } from './gsubCalt';
-import { ALL_CELLS, UPM } from './layout';
+import { UPM, migrateLegacyCellKey, parseGlyphKey } from './layout';
 import type { GlyphBitmap } from './sheetScanner';
 import { applySynthGlyphs } from './synthGlyphs';
 import { traceGlyph, type TracedGlyph } from './vectorizer';
@@ -162,15 +162,16 @@ export function buildFonts(
     smoothing: opts.smoothing,
   };
 
-  for (const spec of ALL_CELLS) {
-    const bm = cells[spec.id];
+  for (const [rawId, bm] of Object.entries(cells)) {
     if (!bm) continue;
-    const traced = traceGlyph(spec.char, bm, traceOpts);
+    const parsed = parseGlyphKey(migrateLegacyCellKey(rawId));
+    if (!parsed) continue;
+    const traced = traceGlyph(parsed.char, bm, traceOpts);
     if (!traced) continue;
-    if (spec.variant === 1) {
-      altVariants[spec.char] = traced;
+    if (parsed.variant === 1) {
+      altVariants[parsed.char] = traced;
     } else {
-      primary[spec.char] = traced;
+      primary[parsed.char] = traced;
     }
   }
 
@@ -199,7 +200,7 @@ const DETERMINISTIC_ALTERNAR_JS = `/*
  * usando un hash determinista por posición para evitar saltos al escribir.
  */
 (function () {
-  var MINUSCULA = /[a-zñáéíóúü]/;
+  var MINUSCULA = /[a-zñáàâãäçéèêëíîïóòôõöúùûüœß]/;
   var cargadas = {};
 
   async function cargar(nombre, url) {

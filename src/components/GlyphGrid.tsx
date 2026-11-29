@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import {
-  ALL_CELLS,
-  CELLS_BY_BLOCK,
   GLYPH_BLOCKS,
   GUIDES_RATIO,
+  getTemplateLayout,
   type CellSpec,
 } from '../core/layout';
 import type { GlyphBitmap } from '../core/sheetScanner';
+import { useI18n } from '../i18n';
 
 interface GlyphGridProps {
   cells: Record<string, GlyphBitmap>;
@@ -33,7 +33,6 @@ function BitmapThumb({ bitmap }: { bitmap: GlyphBitmap }) {
 
     ctx.clearRect(0, 0, cw, ch);
 
-    // Guías reales de la celda alineadas al bitmap
     const baseY = (bitmap.basePx / Math.max(1, bitmap.height)) * ch;
     const capY = GUIDES_RATIO.cap * ch;
     const midY = GUIDES_RATIO.mid * ch;
@@ -60,7 +59,6 @@ function BitmapThumb({ bitmap }: { bitmap: GlyphBitmap }) {
     ctx.lineTo(cw - 8, baseY);
     ctx.stroke();
 
-    // Tinta suavizada desde offscreen a la resolución de miniatura 2x
     const off = document.createElement('canvas');
     off.width = bitmap.width;
     off.height = bitmap.height;
@@ -97,10 +95,12 @@ function BitmapThumb({ bitmap }: { bitmap: GlyphBitmap }) {
 }
 
 export function GlyphGrid({ cells, onEditCell, onDeleteCell }: GlyphGridProps) {
+  const { locale, t } = useI18n();
   const [filter, setFilter] = useState<FilterMode>('all');
+  const layout = getTemplateLayout(locale);
 
-  const totalFilled = ALL_CELLS.filter((c) => Boolean(cells[c.id])).length;
-  const totalMissing = ALL_CELLS.length - totalFilled;
+  const totalFilled = layout.allCells.filter((c) => Boolean(cells[c.id])).length;
+  const totalMissing = layout.allCells.length - totalFilled;
 
   const filterList = (list: readonly CellSpec[]) => {
     if (filter === 'missing') return list.filter((c) => !cells[c.id]);
@@ -117,40 +117,40 @@ export function GlyphGrid({ cells, onEditCell, onDeleteCell }: GlyphGridProps) {
       <div className="grid-toolbar">
         <div>
           <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', color: 'var(--ink)' }}>
-            Grilla de letras
+            {t.grid.title}
           </h2>
           <p style={{ margin: '4px 0 0', color: 'var(--ink-muted)', fontSize: '0.9rem' }}>
-            Tocá cualquier letra para dibujarla o corregirla sin volver a imprimir la hoja.
+            {t.grid.subtitle}
           </p>
         </div>
 
-        <div className="segmented" role="tablist" aria-label="Filtrar letras">
+        <div className="segmented" role="tablist" aria-label={t.grid.filterAria}>
           <button
             type="button"
             className={filter === 'all' ? 'active' : ''}
             onClick={() => setFilter('all')}
           >
-            Todas ({ALL_CELLS.length})
+            {t.grid.all(layout.allCells.length)}
           </button>
           <button
             type="button"
             className={filter === 'missing' ? 'active' : ''}
             onClick={() => setFilter('missing')}
           >
-            Faltantes ({totalMissing})
+            {t.grid.missing(totalMissing)}
           </button>
           <button
             type="button"
             className={filter === 'variants' ? 'active' : ''}
             onClick={() => setFilter('variants')}
           >
-            Dos versiones
+            {t.grid.twoVersions}
           </button>
         </div>
       </div>
 
       {visibleBlocks.map((block) => {
-        const raw = CELLS_BY_BLOCK[block.id];
+        const raw = layout.cellsByBlock[block.id];
         const list = filterList(raw);
         if (list.length === 0) return null;
         const doneInBlock = raw.filter((c) => Boolean(cells[c.id])).length;
@@ -158,9 +158,9 @@ export function GlyphGrid({ cells, onEditCell, onDeleteCell }: GlyphGridProps) {
         return (
           <section key={block.id} className="glyph-section">
             <div className="glyph-section-head">
-              <h3>{block.title}</h3>
+              <h3>{t.blocks[block.id].title}</h3>
               <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                {doneInBlock} / {raw.length} completas
+                {t.grid.blockDone(doneInBlock, raw.length)}
               </span>
             </div>
 
@@ -186,7 +186,7 @@ export function GlyphGrid({ cells, onEditCell, onDeleteCell }: GlyphGridProps) {
                       <span>{spec.label}</span>
                       {bm && (
                         <span className="tile-source">
-                          {bm.source === 'photo' ? 'Foto' : 'Dibujo'}
+                          {bm.source === 'photo' ? t.grid.photoBadge : t.grid.drawnBadge}
                         </span>
                       )}
                     </div>
@@ -205,8 +205,8 @@ export function GlyphGrid({ cells, onEditCell, onDeleteCell }: GlyphGridProps) {
                       <button
                         type="button"
                         className="tile-clear-btn"
-                        title={`Borrar ${spec.label}`}
-                        aria-label={`Borrar ${spec.label}`}
+                        title={t.grid.deleteAria(spec.label)}
+                        aria-label={t.grid.deleteAria(spec.label)}
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeleteCell(spec.id);
